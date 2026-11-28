@@ -209,6 +209,13 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {87, "Jaleco J87", "j87", RegisterFamily::LowLatch, 16, 32, 16, 32},
         {155, "MMC1A", "mmc1a", RegisterFamily::Mmc1, 128, 128, 128, 128},
         {184, "Sunsoft-1", "sunsoft1", RegisterFamily::LowLatch, 32, 32, 16, 32},
+        {79, "NINA-03 / NINA-06", "nina03", RegisterFamily::LowLatch, 32, 64, 16, 64},
+        {113, "HES NTD-8", "nina-extended", RegisterFamily::LowLatch, 64, 256, 64, 128},
+        {146, "Sachen 3015 / SA-016", "nina03", RegisterFamily::LowLatch, 32, 64, 16, 64},
+        {111, "GTROM (ROM read)", "gtrom", RegisterFamily::LowLatch, 512, 512, 0, 0},
+        {174, "NTDEC 5-in1", "multicart174", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {177, "Waixing 32K latch", "mapper177", RegisterFamily::Direct, 512, 1024, 0, 0},
+        {240, "C&E / Supertone", "mapper240", RegisterFamily::LowLatch, 128, 128, 128, 128},
         {57, "M2 multicart 57", "pulse57", RegisterFamily::PulseM2, 128, 128, 128, 128},
         {59, "Address strobe multicart", "strobe59", RegisterFamily::PulseM2, 128, 128, 64, 64},
         {226, "Super 42/76-in-1", "pulse226", RegisterFamily::PulseM2, 512, 2048, 0, 0},
@@ -379,6 +386,7 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {177, 0x8000, 0, 31},
         {27, 0xa000, 0, 3}, {27, 0xb000, 0, 7}, {27, 0xb001, 0, 0},
         {18, 0x8000, 0, 15}, {18, 0x8001, 0, 15},
         {18, 0x8002, 0, 15}, {18, 0x8003, 0, 15},
@@ -528,6 +536,11 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
         allowed = !c.chr_phase && address >= 0x8000u && address <= 0x82fcu &&
                   !(address & 3u);
         break;
+    case 174:
+        // NTDEC: A4-A6 select 16 KiB PRG, A1-A3 select 8 KiB CHR.
+        allowed = c.chr_phase ? (address & ~0x0eu) == 0xff00u :
+                               (address & ~0x70u) == 0xff00u;
+        break;
     case 229:
         allowed = address >= 0x8000u && address <= 0x801fu &&
                   data == (address & 31u);
@@ -566,6 +579,27 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
         allowed = address == 0x6000u &&
                   (c.chr_phase ? (data & ~0x43u) == 0u :
                                  (data < 0x40u && !(data & 15u)));
+        break;
+    case 79: case 146:
+        allowed = address == 0x4100u &&
+                  (c.chr_phase ? data < c.chr_kib / 8u :
+                   !(data & 7u) && (data >> 3) < c.prg_kib / 32u);
+        break;
+    case 113:
+        allowed = address == 0x4100u &&
+                  (c.chr_phase ? !(data & ~0x47u) &&
+                   ((data & 7u) | ((data & 0x40u) >> 3)) < c.chr_kib / 8u :
+                   !(data & ~0x38u) && (data >> 3) < c.prg_kib / 32u);
+        break;
+    case 111:
+        // GTROM's flash data/command window is $8000-$FFFF.
+        // Only the separate bank latch is written. No reads at $5000
+        // either: even a read there may clock the latch on this board.
+        allowed = !c.chr_phase && address == 0x5000u && data < 16u;
+        break;
+    case 240:
+        allowed = address == 0x5fffu &&
+                  (c.chr_phase ? data < 16u : data < 0x40u && !(data & 15u));
         break;
     case 87: case 184:
         allowed = c.chr_phase && address == 0x6000u &&

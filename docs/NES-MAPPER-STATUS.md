@@ -1,5 +1,34 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Einfache ROM-Latches und GTROM (2026-11-28)
+
+- 7 weitere Mapper-IDs: 79, 111, 113, 146, 174, 177, 240.
+  98 von 195 Upstream-PRG-Switch-IDs mit eingeschraenkten Freigaben.
+- NINA-03/06 und 146 nutzen $4100, 32/64 KiB PRG und 16-64 KiB
+  CHR; 113 erweitert PRG auf bis zu 256 KiB und CHR auf 128 KiB.
+  16 KiB PRG bleiben offen, da upstream die 32-KiB-Schleife dort
+  nicht ausfuehrt.
+- GTROM 111: nur 512 KiB PRG/CHR-RAM und ohne Batterie. Einziger
+  Schreibzugriff ist $5000 mit Banknummer 0-15; kein Flash-
+  Kommandofenster und kein Latch-Read. Manueller NES2-Header
+  mit 32 KiB PPU-RAM und Four-Screen-Flag. Verifizierter
+  Katalogheader hat weiterhin Vorrang.
+- 174: Adress-Latch, 128/64 KiB, exakte upstream-Adresse
+  beibehalten, ROM-Datenbyte spiegeln. 177: dokumentierter
+  konfliktfreier 32-KiB-Banklatch, 512/1024 KiB PRG ohne Batterie.
+  240: upstream $5FFF, 128/128 KiB, ohne Batterie (bisherige
+  Katalogeintraege mit Batterie bleiben gesperrt; Variantenpruefung
+  beim Audit). Keine neue Kernel-Primitive.
+- Quellen: https://www.nesdev.org/wiki/NINA-003-006 ,
+  https://www.nesdev.org/wiki/INES_Mapper_113 ,
+  https://www.nesdev.org/wiki/GTROM ,
+  https://www.nesdev.org/wiki/INES_Mapper_174 ,
+  https://www.nesdev.org/wiki/INES_Mapper_034 .
+- 9 synthetische Konfigurationen, vollstaendige Payload- und
+  Registertrace-Tests hinzugefuegt. Build/CI und Hardware offen.
+  Sanni-Original, Generator und Patchliste unveraendert.
+
+
 ## Zyklische MMC3-Register und weitere CHR-Latches (2026-11-28)
 
 - 4 weitere Mapper-IDs: 45, 87, 155, 184. 91 von 195 Upstream-

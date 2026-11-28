@@ -480,7 +480,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
         (mirroring == 1 ? 1u : 0u) | (battery ? 2u : 0u) |
         (mirroring == 2 ? 8u : 0u));
     header[7] = static_cast<unsigned char>(mapper & 0xf0u);
-    if (submapper || mapper > 255u || mapper == 119u) {
+    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u) {
         // NES 2.0 is mandatory for mapper numbers above 255 even
         // when submapper is zero. Preserve all twelve mapper bits.
         if (submapper > 15u || mapper > 4095u)
@@ -492,6 +492,10 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     // 512 KiB PRG and 256 KiB volatile CHR RAM (64 << 12 bytes).
     if (mapper == 268u) header[11] = 0x0cu;
     if (mapper == 119u) header[11] = 7u; // TQROM includes 8 KiB CHR-RAM.
+    if (mapper == 111u) {
+        header[11] = 9u; // GTROM: 32 KiB PPU RAM including nametables.
+        header[6] |= 8u; // four-screen board
+    }
     // Unknown UNROM-512 boards: conventional 32 KiB default for NES2
     // manual overrides; a verified catalog header supersedes this.
     if (mapper == 30u && submapper) header[11] = 9u;

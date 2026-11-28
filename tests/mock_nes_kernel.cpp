@@ -20,11 +20,12 @@ bool family_pulse(unsigned m)
 unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
-    return m == 58 || m == 61 || m == 63 || m == 200 || m == 202 || m == 212 || m == 229;
+    return m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 202 || m == 212 || m == 229;
 }
 bool family_low(unsigned m)
 {
-    return m == 31 || m == 38 || m == 86 || m == 87 || m == 140 || m == 184;
+    return m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+           m == 111 || m == 113 || m == 140 || m == 146 || m == 184 || m == 240;
 }
 unsigned nsf_banks[8] = {0, 0, 0, 0, 0, 0, 0, 255};
 bool family_outer(unsigned m)
@@ -84,7 +85,7 @@ bool family_direct(unsigned m)
     case 18: case 22: case 24: case 26: case 32: case 33: case 48:
     case 65: case 68: case 112: case 117:
     case 21: case 25: case 85: case 210:
-    case 27: case 90: case 209: case 211: return true;
+    case 27: case 90: case 177: case 209: case 211: return true;
     default: return false;
     }
 }
@@ -367,6 +368,8 @@ unsigned char mapped_prg(unsigned address)
             bank = address < 0xc000u ? ux_bank : prg_size / 16384u - 1u;
         return rom_prg[(bank * 16384u + (address & 0x3fffu)) % prg_size];
     }
+    if (mapper == 177)
+        return rom_prg[(ax_bank * 32768u + offset) % prg_size];
     if (family_direct(mapper)) {
         if (mapper == 24 || mapper == 26 || mapper == 68) {
             unsigned bank = address < 0xc000u ? direct_prg[0] : prg_size / 16384u - 1u;
@@ -718,6 +721,11 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             if (!(address & 0x10u)) return -1;
             ux_bank = ((address & 15u) << 1) | ((address >> 5) & 1u);
             break;
+        case 174:
+            if (address & 0x80u) return -1;
+            ux_bank = (address >> 4) & 7u;
+            cn_bank = (address >> 1) & 7u;
+            break;
         case 63:
             if (address & 3u) return -1;
             ux_bank = (address & 0x3fcu) >> 2;
@@ -752,6 +760,25 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             if (address != 0x6000u || (value & ~0x73u)) return -1;
             ax_bank = (value >> 4) & 3u;
             cn_bank = (value & 3u) | ((value & 0x40u) >> 4);
+            break;
+        case 79: case 146:
+            if (address != 0x4100u || value >= 16u) return -1;
+            ax_bank = (value >> 3) & 1u;
+            cn_bank = value & 7u;
+            break;
+        case 113:
+            if (address != 0x4100u || (value & 0x80u)) return -1;
+            ax_bank = (value >> 3) & 7u;
+            cn_bank = (value & 7u) | ((value >> 3) & 8u);
+            break;
+        case 111:
+            if (address != 0x5000u || value >= 16u) return -1;
+            ax_bank = value & 15u;
+            break;
+        case 240:
+            if (address != 0x5fffu || value >= 64u) return -1;
+            ax_bank = value >> 4;
+            cn_bank = value & 15u;
             break;
         case 87:
             if (address != 0x6000u || value >= 4u) return -1;
@@ -838,6 +865,10 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             else if (address == 0xa001u && value < 16u)
                 direct_chr[0] = (direct_chr[0] & 15u) | (value << 4);
             else return -1;
+            break;
+        case 177:
+            if (address != 0x8000u || value >= 32u) return -1;
+            ax_bank = value & 31u;
             break;
         case 27:
             if (address == 0xa000u && value < 4u) direct_prg[1] = value;
