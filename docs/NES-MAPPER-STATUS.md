@@ -1,5 +1,34 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Diskrete Multicarts und Napoleon Senki (2026-11-28)
+
+- 5 weitere Mapper-IDs: 15, 77, 225, 242, 255. Insgesamt
+  103 von 195 Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 15: nur dokumentierter 1024-KiB-Contra-Multicart ohne Batterie.
+  Konflikt-Scan muss A0/A1=0 (NROM-256) erhalten; generischer
+  Maskenparameter im vorhandenen Conflict-Scan. Keine Moduswechsel
+  durch Adressverlagerung. 32-KiB-Mapper-Hacks nicht freigegeben.
+- 77: 128/32 KiB ROM, CHR-ROM nur im 2-KiB-Fenster ab 0000,
+  übriges PPU-RAM nicht dumpen. Konflikt-Scan, NES2-Header mit
+  8 KiB externem PPU-RAM/Four-Screen, Katalogheader hat Vorrang.
+- 225/255: gemeinsame AddressLatch-Policy, A14 High-Bank, A12
+  PRG-Modus. Exakte PRG/CHR-Paare 256/128 bis 2048/1024 KiB.
+  Keine Zugriffe auf Protection-RAM. Upstream-Adressen erhalten,
+  ROM-Datenbyte spiegeln. 242 nur Submapper 1 mit 640/0 KiB:
+  512-KiB-Hauptchip zuerst, 128-KiB-Ersatzchip danach. 512-KiB-
+  Variante benötigt andere Upstream-Schleife und bleibt gesperrt.
+- 97: upstream liest festes Fenster zuerst, laut Dokumentation
+  liegt dort die letzte PRG-Bank. Reihenfolge vor Freigabe prüfen.
+- Quellen: https://www.nesdev.org/wiki/INES_Mapper_015 ,
+  https://www.nesdev.org/wiki/INES_Mapper_077 ,
+  https://nescartdb.com/profile/view/2260/napoleon-senki ,
+  https://www.nesdev.org/wiki/INES_Mapper_225 ,
+  https://www.nesdev.org/wiki/INES_Mapper_242 .
+- 6 neue Mock-Konfigurationen. Sanni-Original, Generator und
+  Patchliste unverändert. Kein Kernel-Edit. Build, Mock-Lauf und
+  elektrische/physische Tests noch offen.
+
+
 ## Einfache ROM-Latches und GTROM (2026-11-28)
 
 - 7 weitere Mapper-IDs: 79, 111, 113, 146, 174, 177, 240.

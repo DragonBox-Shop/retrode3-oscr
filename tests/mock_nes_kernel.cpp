@@ -20,7 +20,7 @@ bool family_pulse(unsigned m)
 unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
-    return m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 202 || m == 212 || m == 229;
+    return m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 202 || m == 212 || m == 225 || m == 229 || m == 242 || m == 255;
 }
 bool family_low(unsigned m)
 {
@@ -91,7 +91,7 @@ bool family_direct(unsigned m)
 }
 bool family_latch(unsigned m)
 {
-    return m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
+    return m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
            m == 30 || m == 78 || m == 94 || m == 107 || m == 148 || m == 203;
 }
 bool family_new(unsigned m)
@@ -121,7 +121,7 @@ unsigned char pattern_prg(unsigned i)
 unsigned char pattern_chr(unsigned i)
 {
     return static_cast<unsigned char>((i * 5u + (i >> 8) * 17u +
-                                      (i >> 10) * 41u + 9u + (family_outer(mapper) ? (i >> 18) * 53u : 0u)) & 255u);
+                                      (i >> 10) * 41u + 9u + ((family_outer(mapper) || mapper == 225 || mapper == 255) ? (i >> 18) * 53u : 0u)) & 255u);
 }
 void init()
 {
@@ -359,7 +359,7 @@ unsigned char mapped_prg(unsigned address)
     if (mapper == 203)
         return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
     if (family_latch(mapper)) {
-        if (mapper == 241 || mapper == 148)
+        if (mapper == 15 || mapper == 77 || mapper == 241 || mapper == 148)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
         unsigned bank;
         if (mapper == 180)
@@ -405,6 +405,8 @@ unsigned char mapped_chr(unsigned address)
         unsigned bank = mmc_chr_bank | cyclic_reg[0] | ((cyclic_reg[2] & 0x30u) << 4);
         return rom_chr[(bank * 1024u + (address & 0x3ffu)) % chr_size];
     }
+    if (mapper == 77)
+        return address < 0x800u ? rom_chr[(cn_bank * 2048u + address) % chr_size] : 0xffu;
     if (mapper == 184)
         return rom_chr[(cn_bank * 4096u + (address & 0xfffu)) % chr_size];
     if (family_pulse(mapper) || mapper == 228 || family_address(mapper) || family_low(mapper))
@@ -721,6 +723,15 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             if (!(address & 0x10u)) return -1;
             ux_bank = ((address & 15u) << 1) | ((address >> 5) & 1u);
             break;
+        case 225: case 255:
+            // A12 selects 16K/32K mode, A14 is the shared high bit.
+            ux_bank = ((address >> 6) & 63u) | ((address >> 8) & 64u);
+            cn_bank = (address & 63u) | ((address >> 8) & 64u);
+            break;
+        case 242:
+            if (address & 3u) return -1;
+            ux_bank = ((address & 0x400u) ? 0u : 32u) | ((address >> 2) & 31u);
+            break;
         case 174:
             if (address & 0x80u) return -1;
             ux_bank = (address >> 4) & 7u;
@@ -832,7 +843,11 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     else if (mapper == 2 || mapper == 71) ux_bank = value;
     else if (mapper == 3) cn_bank = value;
     else if (family_latch(mapper)) {
-        if (mapper == 107) { ax_bank = value >> 1; cn_bank = value & 7u; }
+        if (mapper == 15) {
+            if ((address & 3u) || (value & 1u)) return -1;
+            ax_bank = (value & 63u) >> 1;
+        } else if (mapper == 77) { ax_bank = value & 15u; cn_bank = value >> 4; }
+        else if (mapper == 107) { ax_bank = value >> 1; cn_bank = value & 7u; }
         else if (mapper == 203) { ux_bank = value >> 2; cn_bank = value & 3u; }
         else if (mapper == 148) {
             ax_bank = value >> 3;

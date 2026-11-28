@@ -73,7 +73,8 @@ void safe_conflict_addresses(uint16_t begin, unsigned count,
     if (remaining)
         throw std::runtime_error("bus-conflict-safe address not found; no NES writes");
 }
-uint16_t safe_register_address(uint16_t begin, uint8_t value, const retrode3_host_io_v1 *io)
+uint16_t safe_register_address(uint16_t begin, uint8_t value, const retrode3_host_io_v1 *io,
+                               unsigned address_mask = 0u, unsigned address_bits = 0u)
 {
     // Reusable conflict-safe register primitive for boards with ROM on
     // the write bus. Search only the board's decoded register window,
@@ -85,7 +86,7 @@ uint16_t safe_register_address(uint16_t begin, uint8_t value, const retrode3_hos
         bus.nes_block(static_cast<uint16_t>(addr), block, sizeof(block),
                       NesSpace::Prg);
         for (unsigned j = 0; j < sizeof(block); ++j)
-            if (block[j] == value)
+            if (block[j] == value && ((addr + j) & address_mask) == address_bits)
                 return static_cast<uint16_t>(addr + j);
     }
     throw std::runtime_error("NES bus-conflict-safe register address not found");
@@ -216,6 +217,11 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {174, "NTDEC 5-in1", "multicart174", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {177, "Waixing 32K latch", "mapper177", RegisterFamily::Direct, 512, 1024, 0, 0},
         {240, "C&E / Supertone", "mapper240", RegisterFamily::LowLatch, 128, 128, 128, 128},
+        {15, "Contra Function 16", "multicart15", RegisterFamily::Latch, 1024, 1024, 0, 0},
+        {77, "Irem Napoleon Senki", "irem77", RegisterFamily::Latch, 128, 128, 32, 32},
+        {225, "ET-4310 / K-1010", "multicart225", RegisterFamily::AddressLatch, 256, 2048, 128, 1024},
+        {242, "ET-113 dual ROM", "multicart242", RegisterFamily::AddressLatch, 640, 640, 0, 0},
+        {255, "110-in-1", "multicart225", RegisterFamily::AddressLatch, 256, 2048, 128, 1024},
         {57, "M2 multicart 57", "pulse57", RegisterFamily::PulseM2, 128, 128, 128, 128},
         {59, "Address strobe multicart", "strobe59", RegisterFamily::PulseM2, 128, 128, 64, 64},
         {226, "Super 42/76-in-1", "pulse226", RegisterFamily::PulseM2, 512, 2048, 0, 0},
@@ -239,6 +245,7 @@ const FamilyProfile *family_profile(unsigned mapper)
 unsigned family_submapper_mask(unsigned mapper)
 {
     switch (mapper) {
+    case 242: return 1u << 1; // ET-113 two-chip board only.
     case 116: return 7u; // Huang-1/2 single-game MMC3 mode, not reset multicart.
     case 16: return (1u << 4) | (1u << 5);
     case 19: return (1u << 2) | (1u << 3) | (1u << 5);
@@ -252,12 +259,16 @@ unsigned family_submapper_mask(unsigned mapper)
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
     static const GeometryPair ntdec[] = {{3072, 0}};
+    static const GeometryPair et113[] = {{640, 0}};
+    static const GeometryPair et4310[] = {{256, 128}, {512, 256}, {1024, 512}, {2048, 1024}};
     static const GeometryPair active[] = {{256, 128}, {1536, 512}};
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
     case 45: count = sizeof(cyclic45) / sizeof(cyclic45[0]); return cyclic45;
     case 63: count = sizeof(ntdec) / sizeof(ntdec[0]); return ntdec;
+    case 225: case 255: count = sizeof(et4310) / sizeof(et4310[0]); return et4310;
+    case 242: count = sizeof(et113) / sizeof(et113[0]); return et113;
     case 228: count = sizeof(active) / sizeof(active[0]); return active;
     case 332: count = sizeof(pulse332) / sizeof(pulse332[0]); return pulse332;
     default: count = 0; return NULL;
@@ -432,6 +443,8 @@ static bool latch_register_allowed(unsigned mapper, unsigned data)
     case 148: return data < 8u;
     case 107: return data < 8u;
     case 203: return data <= 12u;
+    case 15: return data < 64u && !(data & 1u);
+    case 77: return data < 4u || (data <= 0xf0u && !(data & 15u));
     default: return false;
     }
 }
@@ -520,7 +533,7 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
 static void address_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
     if (address < 0x8000u || address > 0xffffu) unsupported();
-    if (c.mapper != 229u && data != 0u) unsupported();
+    if (c.mapper != 229u && c.mapper != 225u && c.mapper != 255u && data != 0u) unsupported();
     bool allowed = false;
     switch (c.mapper) {
     case 58:
@@ -535,6 +548,22 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
     case 63:
         allowed = !c.chr_phase && address >= 0x8000u && address <= 0x82fcu &&
                   !(address & 3u);
+        break;
+    case 225: case 255:
+        // PRG/CHR high bank is A14, PRG mode is A12. Data is
+        // irrelevant on these boards; never access protection RAM.
+        if (c.chr_phase)
+            allowed = data < c.chr_kib / 8u &&
+                address == (0x8000u + ((data & 0x40u) << 8) + (data & 0x3fu));
+        else
+            allowed = data < c.prg_kib / 16u &&
+                address == (0x9000u + ((data & 0x40u) << 8) + ((data & 0x3fu) << 6));
+        break;
+    case 242:
+        // 512-KiB main chip, then 128-KiB replacement chip.
+        allowed = !c.chr_phase && !(address & 3u) &&
+                  ((address >= 0x8400u && address <= 0x847cu) ||
+                   (address >= 0x8000u && address <= 0x801cu));
         break;
     case 174:
         // NTDEC: A4-A6 select 16 KiB PRG, A1-A3 select 8 KiB CHR.
@@ -842,7 +871,19 @@ void generated_write(unsigned address, unsigned data, bool serial)
                      (c.chr_phase ? data >= c.chr_kib / 8u :
                       (data & 3u) || data / 4u >= c.prg_kib / 16u))))
                     unsupported();
-                if (c.mapper == 30u || c.mapper == 94u || c.mapper == 107u) {
+                if (c.mapper == 15u) {
+                    // A0/A1 encode the PRG mode. Relocating a conflict
+                    // write must not accidentally select another mode.
+                    if (c.chr_phase || address != 0x8000u ||
+                        data >= c.prg_kib / 16u) unsupported();
+                    address = safe_register_address(0x8000u, static_cast<uint8_t>(data),
+                                                    c.io, 3u, 0u);
+                } else if (c.mapper == 77u) {
+                    if (address != 0x8000u ||
+                        (c.chr_phase ? ((data & 15u) || data >> 4 >= c.chr_kib / 2u) :
+                         data >= c.prg_kib / 32u)) unsupported();
+                    address = safe_register_address(0x8000u, static_cast<uint8_t>(data), c.io);
+                } else if (c.mapper == 30u || c.mapper == 94u || c.mapper == 107u) {
                     // Mapper 30 can contain flash: ONLY write its bank
                     // latch in $C000-$FFFF, never the flash command area.
                     // Mapper 94 likewise has a fixed upper ROM bank.
