@@ -40,6 +40,7 @@ std::uint8_t read_prg_byte(unsigned address);
 std::uint8_t read_chr_byte(unsigned address);
 void delay(unsigned milliseconds);
 void soft_reset();
+void waixing_chr_overlay(unsigned page);
 void reset_layout_error();
 void generatedReadPRG(unsigned mapper, unsigned prg_exponent);
 void generatedReadCHR(unsigned mapper, unsigned chr_exponent);

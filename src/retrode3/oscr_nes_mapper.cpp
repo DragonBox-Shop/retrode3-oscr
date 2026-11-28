@@ -139,6 +139,8 @@ void unsupported()
 const FamilyProfile *family_profiles(std::size_t &count)
 {
     static const FamilyProfile profiles[] = {
+        {252, "Waixing VRC4 (ROM read, catalog CRC required)", "waixing252", RegisterFamily::Direct, 256, 256, 128, 128},
+        {253, "Waixing VRC4 switchable overlay (catalog CRC required)", "waixing253", RegisterFamily::Direct, 256, 256, 512, 512},
         {60, "Reset multicart (catalog CRC required)", "reset60", RegisterFamily::Reset, 32, 64, 16, 32},
         {233, "42-in-1 reset multicart (two chips)", "reset233", RegisterFamily::Reset, 1024, 1024, 0, 0},
         {9, "MMC2", "mmc2", RegisterFamily::Mmc2, 128, 128, 128, 128},
@@ -1181,6 +1183,31 @@ void generated_write(unsigned address, unsigned data, bool serial)
 {
     GeneratedContext &c = context();
     if (address > 0xffffu) unsupported();
+    if (c.mapper == 252u || c.mapper == 253u) {
+        // VRC4e: CPU A2/A3 select register; A4 is a mirror.
+        // No writes to PRG-RAM, IRQ, mirroring or protection ports.
+        if (serial) unsupported();
+        if (!c.chr_phase) {
+            if (address != 0xa010u || data != c.cyclic_index ||
+                data >= c.prg_kib / 8u) unsupported();
+            ++c.cyclic_index;
+        } else {
+            const unsigned page = c.cyclic_index;
+            if (page >= c.chr_kib) unsupported();
+            const unsigned raw = c.mapper == 252u && (page == 6u || page == 7u) ?
+                page | 0x80u : page;
+            if (address == 0xb000u && data == (raw & 15u) &&
+                c.register_select == 0xffu) c.register_select = 0u;
+            else if (address == 0xb004u && data == (raw >> 4) &&
+                     c.register_select == 0u) {
+                c.register_select = 0xffu;
+                ++c.cyclic_index;
+            } else unsupported();
+        }
+        prg_register(static_cast<uint16_t>(address), static_cast<uint8_t>(data));
+        c.cache_valid = false;
+        return;
+    }
     // Upstream write_reg_byte is a short register strobe, not necessarily
     // an MMC1 serial bit. Keep full bank data for Sunsoft 3 and the low
     // four VRC1 CHR bits (the high bit is supplied by $9000 upstream).
@@ -1932,6 +1959,27 @@ void generated_chr_m2_block(unsigned address)
     OSCR::Storage::Shared::writeBuffer();
     OSCR::UI::ProgressBar::advance(512);
 }
+void generated_waixing_chr_overlay(unsigned page)
+{
+    GeneratedContext &c = context();
+    if (c.mapper != 253u || !c.chr_phase || c.cyclic_index != page ||
+        c.register_select != 0xffu ||
+        (page != 0u && page != 4u && page != 6u &&
+         page != 0x104u && page != 0x106u)) unsupported();
+    // C8 moves CHR-RAM to 04/05, 88 moves it to 4C-4F.
+    // These command banks are ROM in both documented overlay settings.
+    // PPU write data is irrelevant; mirror the read byte to avoid
+    // bus contention. No CPU WRAM writes. Fixed-mask boards may ignore
+    // the command; adapter then rejects a nonmatching complete CRC.
+    const unsigned bank = (page == 4u || page == 0x104u) ? 0x88u : 0xc8u;
+    prg_register(0xb000u, static_cast<uint8_t>(bank & 15u));
+    prg_register(0xb004u, static_cast<uint8_t>(bank >> 4));
+    check_cancel(c.io);
+    uint8_t byte = ReadBus().nes_byte(0, NesSpace::Chr);
+    if (nes_write(0, &byte, 1, NES_MODE_CHR) != 1)
+        throw std::runtime_error("NES Waixing CHR overlay switch failed");
+    c.cache_valid = false;
+}
 void generated_soft_reset()
 {
     GeneratedContext &c = context();
@@ -1966,6 +2014,7 @@ void dumpCHR_pulsem2(unsigned a) { retrode3::nesmapper::generated_pulse_block(a,
 void dumpCHR_M2(unsigned a) { retrode3::nesmapper::generated_chr_m2_block(a); }
 void delay(unsigned) { retrode3::nesmapper::generated_unsupported(); }
 void soft_reset() { retrode3::nesmapper::generated_soft_reset(); }
+void waixing_chr_overlay(unsigned page) { retrode3::nesmapper::generated_waixing_chr_overlay(page); }
 void reset_layout_error() { throw std::runtime_error("NES reset multicart chip signature mismatch"); }
 } }
 }

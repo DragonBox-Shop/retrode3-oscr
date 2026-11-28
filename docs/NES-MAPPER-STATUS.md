@@ -1,5 +1,33 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Waixing VRC4 und die letzten Hardwaregrenzen (2026-11-28)
+
+- 252: 256/128 KiB, Submapper 0, Batterie erforderlich.
+  128-KiB-CHR-ROM hat A17 nicht noetig; 86/87 als Alias
+  fuer 06/07 umgehen laut FCEUmm 252_253.c den FE/06-Vergleich.
+  Physischer Alias nicht bestaetigt. Vollstaendige Katalog-CRC zwingend,
+  andernfalls kein Dump. Keine PPU- oder RAM-Writes.
+- 253: 256/512 KiB, Submapper 0, Batterie erforderlich.
+  Switchable GAL: C8/88 PPU-Write setzt Overlay auf 04/05 bzw.
+  4C-4F. Vor 04/05 und ihren 9-Bit-Aliasen wechseln, danach
+  zurueck. Nur ein PPU-Write mit identischem gelesenem Byte pro
+  Wechsel; keine CPU-WRAM-Writes. Fixed-mask-Varianten und
+  unbekannte CRC werden abgelehnt. Quelle FCEUmm 252_253.c
+  und NESdev FS306 forum t=19041. Keine Hardwarequalifikation.
+- 36 Patch-Anker und PRG/CHR-Labelreihenfolge geprueft.
+  Mock-Tests mit synthetischen CRC-Fixtures, fixed-mask- und
+  fehlender-Katalog-CRC-Fehlerfaellen; Build/Testlauf offen.
+- 29 bleibt gesperrt: RET-CUFROM EXP0 muss nachweislich high
+  sein, sonst Flash-WE statt Banklatch. Kernel-DTS zeigt
+  keine explizite EXP0-Steuerung; Schaltplan/Pegelmessung
+  erforderlich. Keine experimentellen Flash-Writes.
+- 74 bleibt gesperrt: feste CHR-RAM-Ueberlagerung 08/09,
+  alle Katalog-CHR-ROMs 256 KiB. Kein bekannter Alias
+  innerhalb 8-Bit MMC3-Register; keine erfundenen ROM-Daten.
+- 193/195 Upstream-PRG-Faelle implementiert, davon 252/253
+  bedingt (CRC erforderlich). Kernel/master unveraendert.
+
+
 ## Reset-Multicarts im regulaeren Testing-Paket
 
 - 191/195 Upstream-PRG-Faelle implementiert (Hardwareabnahme offen).

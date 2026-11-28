@@ -11,6 +11,7 @@ unsigned char prg[32768], chr[8192];
 unsigned prg_size = 16384, chr_size = 8192;
 unsigned mapper = 0, ux_bank = 0, cn_bank = 0, ax_bank = 0;
 unsigned reset_bank = 0, reset_calls = 0;
+unsigned wx_prg = 0, wx_chr = 0, wx_mask = 0xfe, wx_compare = 0x06;
 unsigned mmc_mode = 0, mmc_prg_bank = 0, mmc_chr_bank = 0;
 unsigned family_chr[8] = {};
 bool wx165_fe = true, wx165_wram_disabled = false;
@@ -152,7 +153,7 @@ bool family_new(unsigned m)
 {
     return family_pulse(m) || family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
            family_direct(m) || family_latch(m) || m == 28 ||
-           m == 5 || m == 16 || m == 19 || m == 60 || m == 233 || m == 532 || m == 105 || m == 155 || m == 153 || m == 159 || m == 157 || m == 228 || m == 62 || m == 519;
+           m == 5 || m == 16 || m == 19 || m == 60 || m == 233 || m == 252 || m == 253 || m == 532 || m == 105 || m == 155 || m == 153 || m == 159 || m == 157 || m == 228 || m == 62 || m == 519;
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
 unsigned kaiser_selected = 0xffu;
@@ -181,7 +182,7 @@ unsigned char pattern_prg(unsigned i)
 unsigned char pattern_chr(unsigned i)
 {
     return static_cast<unsigned char>((i * 5u + (i >> 8) * 17u +
-                                      (i >> 10) * 41u + 9u + ((family_outer(mapper) || mapper == 225 || mapper == 255 || mapper == 62 || mapper == 46 || mapper == 246 || mapper == 331) ? (i >> 18) * 53u : 0u)) & 255u);
+                                      (i >> 10) * 41u + 9u + ((family_outer(mapper) || mapper == 225 || mapper == 255 || mapper == 62 || mapper == 46 || mapper == 246 || mapper == 331 || mapper == 253) ? (i >> 18) * 53u : 0u)) & 255u);
 }
 void init()
 {
@@ -228,6 +229,18 @@ void init()
         rom_chr.resize(chr_size);
         for (unsigned i = 0; i < prg_size; ++i) rom_prg[i] = pattern_prg(i);
         for (unsigned i = 0; i < chr_size; ++i) rom_chr[i] = pattern_chr(i);
+        if (mapper == 253) {
+            wx_compare = 0x04u;
+            if (std::getenv("RETRODE_MOCK_NES_OVERLAY_LATE")) {
+                wx_mask = 0xfcu; wx_compare = 0x28u;
+            }
+        }
+        if ((mapper == 252 || mapper == 253) &&
+            std::getenv("RETRODE_MOCK_NES_WAIXING_CRC")) {
+            const unsigned char fix252[] = {211, 208, 212, 98};
+            const unsigned char fix253[] = {159, 109, 57, 147};
+            std::memcpy(&rom_chr[chr_size - 4], mapper == 252 ? fix252 : fix253, 4);
+        }
         if (mapper == 60 || mapper == 233) {
             const char *initial = std::getenv("RETRODE_MOCK_NES_RESET_START");
             if (initial) reset_bank = static_cast<unsigned>(std::atoi(initial));
@@ -380,6 +393,11 @@ void init()
 }
 unsigned char mapped_prg(unsigned address)
 {
+    if (mapper == 252 || mapper == 253) {
+        const unsigned page = address < 0xa000u ? 0u : address < 0xc000u ? wx_prg :
+            address < 0xe000u ? 30u : 31u;
+        return rom_prg[(page * 8192u + (address & 0x1fffu)) % prg_size];
+    }
     if (mapper == 60)
         return rom_prg[(reset_bank * 16384u + (address & 0x3fffu)) % prg_size];
     if (mapper == 233)
@@ -664,6 +682,10 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 252 || mapper == 253) {
+        if ((wx_chr & wx_mask) == wx_compare) return 0x5au;
+        return rom_chr[(wx_chr * 1024u + (address & 0x3ffu)) % chr_size];
+    }
     if (mapper == 60)
         return rom_chr[(reset_bank * 8192u + (address & 0x1fffu)) % chr_size];
     if (mapper == 195 && address >= 0x1000u && address < 0x1400u) {
@@ -842,6 +864,27 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
 {
     init();
     if (!buf || size != 1) return -1;
+    if (mapper == 252 || mapper == 253) {
+        const unsigned value = *static_cast<unsigned char *>(buf);
+        if (std::getenv("RETRODE_MOCK_NES_WRITE_FAIL")) return -1;
+        if (mode == NES_MODE_PRG) {
+            if (address == 0xa010u && value < 32u) wx_prg = value;
+            else if (address == 0xb000u && value < 16u)
+                wx_chr = (wx_chr & ~15u) | value;
+            else if (address == 0xb004u && value < 32u)
+                wx_chr = (wx_chr & 15u) | (value << 4);
+            else return -1;
+        } else if (mapper == 253 && mode == NES_MODE_CHR &&
+                   address == 0 && value == mapped_chr(0)) {
+            if (wx_chr != 0x88u && wx_chr != 0xc8u) return -1;
+            if (!std::getenv("RETRODE_MOCK_NES_FIXED_OVERLAY")) {
+                wx_mask = wx_chr == 0x88u ? 0xfcu : 0xfeu;
+                wx_compare = wx_chr == 0x88u ? 0x4cu : 0x04u;
+            }
+        } else return -1;
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
     if (mapper == 60) return -1; // no CPU register write is valid
     if (mapper == 233) {
         const unsigned value = *static_cast<unsigned char *>(buf);
