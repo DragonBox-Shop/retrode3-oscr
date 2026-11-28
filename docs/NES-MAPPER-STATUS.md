@@ -1,5 +1,33 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## J.Y. 91, Pegasus Golden Five und Mahjong 122 (2026-11-28)
+
+- Drei weitere Mapper-IDs: 91, 104, 122. 161 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 91: 128 KiB PRG / 32-512 KiB CHR, Submapper 0.
+  8000 adressgesteuerter Outer-Latch (ein Block), 7000
+  PRG 8 KiB, 6000 CHR 2 KiB. Kein IRQ-/Mirroring-Register,
+  keine RAM-Writes. Submapper 1 noch gesperrt.
+- 104: 1280 KiB PRG / CHR-RAM, Submapper 0. 5 Outer-
+  Bloecke, je 16 16-KiB-Baenke. Patch ergaenzt Bank 0.
+  Konfliktfreie Adressen erhalten A14; kein Outer-Lock.
+  RC-Power-up-Reset-Timing am echten Modul verifizieren.
+- 122: 32/32 KiB, J.Y. Mahjong (Tuidaohu), Submapper 0.
+  Aktuelle FCEUmm-Zuordnung statt historischer 184-Alias.
+  CHR-Patch nutzt gerades PRG-Register fuer unteres 4-KiB-
+  Fenster, konfliktfreie Adresse erhaelt A0. PRG unveraendert.
+- Vier Mock-Konfigurationen mit voller Payload, Trace,
+  schreibfreier Probe, Batteriesperre; Capability-Liste
+  aktualisiert. Zwei eindeutige Generatorpatch-Anker geprueft.
+- Referenzen: https://www.nesdev.org/wiki/INES_Mapper_091 ,
+  https://www.nesdev.org/wiki/INES_Mapper_104 ,
+  FCEUmm src/boards/91.c und 122.c. NESdev-Historie von
+  122 weicht ab; konkrete Platinenzuordnung noch testen.
+- 399 bleibt offen wegen Flash-/CPLD-Board-Varianten.
+- Sanni-Original, Generator selbst und Kernel unveraendert.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## KS7032, VRC/PAL und weitere Multicarts (2026-11-28)
 
 - Vier weitere Mapper-IDs: 142, 272, 380, 396. 158 von 195

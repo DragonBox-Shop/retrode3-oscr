@@ -24,7 +24,7 @@ bool family_address(unsigned m)
 }
 bool family_low(unsigned m)
 {
-    return m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 91 || m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
@@ -39,6 +39,8 @@ unsigned asic162_outer = 0u, asic162_inner = 0u;
 unsigned asic162_mode = 0u;
 unsigned realtec_outer = 0u, realtec_inner = 0u;
 unsigned multicart396_outer = 0u, multicart396_inner = 0u;
+unsigned pegasus_outer = 0u, pegasus_inner = 0u;
+unsigned jy91_prg = 0u, jy91_chr = 0u;
 unsigned ntd03_prg = 0u; bool ntd03_nrom128 = false;
 unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
@@ -102,7 +104,7 @@ bool family_mmc3(unsigned m)
 bool family_direct(unsigned m)
 {
     switch (m) {
-    case 142: case 272: case 396: case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
+    case 104: case 122: case 142: case 272: case 396: case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
     case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
@@ -356,7 +358,15 @@ unsigned char mapped_prg(unsigned address)
                         ((cyclic_reg[2] & 0xc0u) << 2);
         return rom_prg[(bank * 8192u + (offset & 0x1fffu)) % prg_size];
     }
-    if (mapper == 87 || mapper == 184) return rom_prg[offset % prg_size];
+    if (mapper == 87 || mapper == 184 || mapper == 122) return rom_prg[offset % prg_size];
+    if (mapper == 104) {
+        const unsigned bank = pegasus_outer * 16u + (address < 0xc000u ? pegasus_inner : 15u);
+        return rom_prg[(bank * 16384u + (offset & 0x3fffu)) % prg_size];
+    }
+    if (mapper == 91) {
+        const unsigned bank = address < 0xa000u ? jy91_prg : (address < 0xc000u ? 0u : (address >> 13) & 1u ? 15u : 14u);
+        return rom_prg[(bank * 8192u + (offset & 0x1fffu)) % prg_size];
+    }
     if (family_pulse(mapper)) {
         if (mapper == 57 || mapper == 289 || mapper == 332)
             return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
@@ -529,7 +539,8 @@ unsigned char mapped_chr(unsigned address)
                             (address & 0x7ffu)) % chr_size];
         return rom_chr[address % chr_size];
     }
-    if (mapper == 184)
+    if (mapper == 91) return rom_chr[(jy91_chr * 2048u + (address & 0x7ffu)) % chr_size];
+    if (mapper == 184 || mapper == 122)
         return rom_chr[(cn_bank * 4096u + (address & 0xfffu)) % chr_size];
     if (family_pulse(mapper) || mapper == 228 || mapper == 62 || mapper == 519 || family_address(mapper) || family_low(mapper))
         return rom_chr[(cn_bank * 8192u + address) % chr_size];
@@ -994,6 +1005,12 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 91:
+            if (address == 0x8000u && mapped_prg(address) == value) {}
+            else if (address == 0x7000u && value < 16u) jy91_prg = value;
+            else if (address == 0x6000u) jy91_chr = value;
+            else return -1;
+            break;
         case 41:
             if (address >= 0x6000u && address <= 0x67ffu && !value) {
                 ax_bank = address & 7u;
@@ -1241,6 +1258,16 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     else if (family_direct(mapper)) {
         switch (mapper) {
+        case 104:
+            if (mapped_prg(address) != value) return -1;
+            if (address < 0xc000u && value < 5u) pegasus_outer = value;
+            else if (address >= 0xc000u && value < 16u) pegasus_inner = value;
+            else return -1;
+            break;
+        case 122:
+            if (address < 0x8000u || (address & 1u) || value >= 8u || mapped_prg(address) != value) return -1;
+            cn_bank = value;
+            break;
         case 142:
             if (address == 0xe000u && value == 1u) kaiser_selected = value;
             else if (address == 0xf000u && kaiser_selected == 1u && value < 16u)

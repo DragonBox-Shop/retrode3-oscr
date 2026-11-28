@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {91, "J.Y. YY830624C/JY830848C", "jy91", RegisterFamily::LowLatch, 128, 128, 32, 512},
+        {104, "Pegasus Golden Five", "pegasus104", RegisterFamily::Direct, 1280, 1280, 0, 0},
+        {122, "J.Y. Mahjong (dual CHR latch)", "jy122", RegisterFamily::Direct, 32, 32, 32, 32},
         {142, "Kaiser KS7032", "ks7032", RegisterFamily::Direct, 128, 128, 0, 0},
         {272, "VRC/PAL bootleg", "vrc-pal272", RegisterFamily::Direct, 128, 128, 128, 128},
         {380, "970630C multicart", "multicart380", RegisterFamily::AddressLatch, 512, 512, 0, 0},
@@ -317,6 +320,7 @@ unsigned family_submapper_mask(unsigned mapper)
 }
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
+    static const GeometryPair pegasus[] = {{1280, 0}};
     static const GeometryPair malee[] = {{48, 8}};
     static const GeometryPair realtec[] = {{128, 64}, {256, 128}, {512, 0}};
     static const GeometryPair multi62[] = {{512, 256}, {1024, 512}, {2048, 1024}};
@@ -332,6 +336,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 104: count = sizeof(pegasus) / sizeof(pegasus[0]); return pegasus;
     case 55: count = sizeof(malee) / sizeof(malee[0]); return malee;
     case 236: count = sizeof(realtec) / sizeof(realtec[0]); return realtec;
     case 62: count = sizeof(multi62) / sizeof(multi62[0]); return multi62;
@@ -472,6 +477,8 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {104, 0x8000, 0, 4}, {104, 0xc000, 0, 15},
+        {122, 0x8000, 0, 7},
         {142, 0xe000, 1, 1}, {142, 0xf000, 0, 15},
         {272, 0x8000, 0, 15}, {272, 0x9002, 0, 0}, {272, 0x9004, 0, 0},
         {272, 0xb000, 0, 15}, {272, 0xb001, 0, 7},
@@ -799,6 +806,16 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 // of WRAM. Only the exact original ROM-bank ports are accepted.
 static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
+    // J.Y. 91: address-only outer latch. These bounded profiles
+    // fit one outer bank in both PRG and CHR; mirror the current
+    // ROM byte at the exact address rather than drive arbitrary data.
+    if (c.mapper == 91u && address >= 0x8000u) {
+        if (address != 0x8000u || data >= (c.chr_phase ? c.chr_kib / 2u : c.prg_kib / 8u))
+            unsupported();
+        prg_register(0x8000u, ReadBus().nes_byte(0x8000u, NesSpace::Prg));
+        c.cache_valid = false;
+        return;
+    }
     // Caltron inner CHR latch is enabled only with outer A2 set.
     // The pinned loop selects that state explicitly before every pair.
     if (c.mapper == 41u && address >= 0x8000u) {
@@ -850,6 +867,11 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     }
     bool allowed = false;
     switch (c.mapper) {
+    case 91:
+        // Separate PRG and CHR windows; no IRQ or mirroring writes.
+        allowed = c.chr_phase ? (address == 0x6000u && data < c.chr_kib / 2u) :
+            (address == 0x7000u && data < c.prg_kib / 8u);
+        break;
     case 41:
         // No WRAM on this board. Preserve the address-selected bank
         // and the upstream duplicate strobes.
@@ -1198,6 +1220,17 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
                 if ((c.mapper == 40u || c.mapper == 97u || c.mapper == 142u ||
                      c.mapper == 396u) && c.chr_phase) unsupported();
+                if (c.mapper == 104u) {
+                    if (c.chr_phase) unsupported();
+                    // Preserve outer/inner decode; never set the outer-lock bit.
+                    address = safe_register_address(0x8000u, static_cast<uint8_t>(data),
+                        c.io, 0x4000u, address & 0x4000u);
+                }
+                if (c.mapper == 122u) {
+                    if (!c.chr_phase) unsupported();
+                    // A0 selects the lower/upper CHR register. Preserve A0=0.
+                    address = safe_register_address(0x8000u, static_cast<uint8_t>(data), c.io, 1u, 0u);
+                }
                 if (c.mapper == 142u) {
                     if (address == 0xe000u) c.register_select = data;
                     else if (c.register_select != 1u) unsupported();

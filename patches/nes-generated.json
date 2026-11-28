@@ -73,5 +73,15 @@
     "reason": "Mapper 142 KS202: all ROM banks are available in the $8000 8 KiB window. Avoid the disputed $6000 ROM/RAM mapping across KS202 boards, preserve sequential bank order (NESdev mapper 142, Mesen2 Kaiser202.h).",
     "before": "      case 142:\n        banks = OSCR::Util::power<2>(NES_PRG) * 2;\n        base = 0x6000;  // 4x 8k switchable PRG ROM banks at $6000-$DFFF\n        for (size_t i = 0; i < banks; i += 4) {\n          write_prg_byte(0xE000, 4);  // Select 8 KB PRG bank at CPU $6000-$7FFF\n          write_prg_byte(0xF000, i);\n          write_prg_byte(0xE000, 1);  // Select 8 KB PRG bank at CPU $8000-$9FFF\n          write_prg_byte(0xF000, i + 1);\n          write_prg_byte(0xE000, 2);  // Select 8 KB PRG bank at CPU $A000-$BFFF\n          write_prg_byte(0xF000, i + 2);\n          write_prg_byte(0xE000, 3);  // Select 8 KB PRG bank at CPU $C000-$DFFF\n          write_prg_byte(0xF000, i + 3);\n          dumpBankPRG(0x0, 0x8000, base);\n        }\n        break;",
     "after": "      case 142:\n        banks = OSCR::Util::power<2>(NES_PRG) * 2;\n        for (size_t i = 0; i < banks; i++) {\n          write_prg_byte(0xE000, 1);\n          write_prg_byte(0xF000, i);\n          dumpBankPRG(0x0, 0x2000, base);\n        }\n        break;"
+  },
+  {
+    "reason": "Mapper 104 Pegasus Golden Five has 80 16 KiB PRG banks, including bank zero. Start the fixed upstream loop at zero (NESdev mapper 104).",
+    "before": "      case 104:  // 1280K\n        for (size_t i = 1; i < 80; i++)",
+    "after": "      case 104:  // 1280K\n        for (size_t i = 0; i < 80; i++)"
+  },
+  {
+    "reason": "Mapper 122 is now assigned to J.Y. Mahjong with separate CHR latches at even/odd PRG addresses (FCEUmm 122.c, 2025). Separate from historical Sunsoft 184 alias and select lower CHR latch at $8000.",
+    "before": "    case 122:\n    case 184:  // 16K/32K",
+    "after": "    case 122:\n      banks = OSCR::Util::power<2>(NES_CHR);\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000, i);\n        dumpBankCHR(0x0, 0x1000);\n      }\n      break;\n\n    case 184:  // 16K/32K"
   }
 ]
