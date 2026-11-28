@@ -24,7 +24,7 @@ bool family_address(unsigned m)
 }
 bool family_low(unsigned m)
 {
-    return m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
@@ -33,6 +33,7 @@ unsigned ntdec221_outer = 0u, ntdec221_inner = 0u;
 unsigned aorom470_outer = 0u;
 unsigned quattro_outer = 0u, quattro_inner = 0u;
 unsigned jaleco_prev = 0u;
+unsigned cd46_outer = 0u, cd46_inner = 0u;
 unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
 {
@@ -95,7 +96,7 @@ bool family_mmc3(unsigned m)
 bool family_direct(unsigned m)
 {
     switch (m) {
-    case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
+    case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
     case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
@@ -104,7 +105,7 @@ bool family_direct(unsigned m)
 }
 bool family_latch(unsigned m)
 {
-    return m == 72 || m == 92 || m == 232 || m == 34 || m == 39 || m == 96 || m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
+    return m == 93 || m == 144 || m == 72 || m == 92 || m == 232 || m == 34 || m == 39 || m == 96 || m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
            m == 30 || m == 78 || m == 94 || m == 107 || m == 148 || m == 203;
 }
 bool family_new(unsigned m)
@@ -137,7 +138,7 @@ unsigned char pattern_prg(unsigned i)
 unsigned char pattern_chr(unsigned i)
 {
     return static_cast<unsigned char>((i * 5u + (i >> 8) * 17u +
-                                      (i >> 10) * 41u + 9u + ((family_outer(mapper) || mapper == 225 || mapper == 255 || mapper == 62) ? (i >> 18) * 53u : 0u)) & 255u);
+                                      (i >> 10) * 41u + 9u + ((family_outer(mapper) || mapper == 225 || mapper == 255 || mapper == 62 || mapper == 46) ? (i >> 18) * 53u : 0u)) & 255u);
 }
 void init()
 {
@@ -325,6 +326,11 @@ unsigned char mapped_prg(unsigned address)
             return 0u; // actual volatile RAM, never a ROM bank
         return rom_prg[(prg_size - 32768u + (address & 0x7fffu)) % prg_size];
     }
+    if (mapper == 40) {
+        unsigned bank = address < 0xa000u ? 4u :
+            address < 0xc000u ? 5u : address < 0xe000u ? direct_prg[0] : 7u;
+        return rom_prg[bank * 8192u + (address & 0x1fffu)];
+    }
     if (mapper == 50) {
         unsigned bank = address < 0xa000u ? 8u :
             address < 0xc000u ? 9u : address < 0xe000u ? direct_prg[0] : 11u;
@@ -368,6 +374,8 @@ unsigned char mapped_prg(unsigned address)
             (address >= 0xe000u ? prg_size / 8192u - 1u : (address >> 13) & 3u);
         return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
     }
+    if (mapper == 46)
+        return rom_prg[((((cd46_outer & 15u) << 1) | (cd46_inner & 1u)) * 32768u + offset) % prg_size];
     if (mapper == 312)
         return rom_prg[((address < 0xc000u ? ux_bank : 7u) * 16384u +
                         (offset & 0x3fffu)) % prg_size];
@@ -417,7 +425,7 @@ unsigned char mapped_prg(unsigned address)
     if (mapper == 203)
         return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
     if (family_latch(mapper)) {
-        if (mapper == 34 || mapper == 39 || mapper == 96 ||
+        if (mapper == 144 || mapper == 34 || mapper == 39 || mapper == 96 ||
             mapper == 15 || mapper == 77 || mapper == 241 || mapper == 148)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
         unsigned bank;
@@ -464,6 +472,9 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 40) return rom_chr[address % chr_size];
+    if (mapper == 46)
+        return rom_chr[((((cd46_outer & 0xf0u) >> 1) | ((cd46_inner & 0x70u) >> 4)) * 8192u + address) % chr_size];
     if (mapper == 114 || mapper == 182)
         return rom_chr[((scrambled_chr_outer * 256u + mmc_chr_bank) * 1024u + (address & 0x3ffu)) % chr_size];
     if (mapper == 286)
@@ -929,6 +940,11 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 46:
+            if (address == 0x6000u) cd46_outer = value;
+            else if (address >= 0x8000u && mapped_prg(address) == value) cd46_inner = value;
+            else return -1;
+            break;
         case 114: case 182:
             if (address == 0x6000u && value == 0u) {}
             else if (address == 0x6001u && value < 2u) scrambled_chr_outer = value;
@@ -1097,7 +1113,13 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     else if (mapper == 2 || mapper == 71) ux_bank = value;
     else if (mapper == 3) cn_bank = value;
     else if (family_latch(mapper)) {
-        if (mapper == 72 || mapper == 92) {
+        if (mapper == 93) {
+            if (!(value & 1u)) return -1;
+            ux_bank = (value >> 4) & 7u;
+        } else if (mapper == 144) {
+            ax_bank = (value | (mapped_prg(address) & 1u)) & 3u;
+            cn_bank = value >> 4;
+        } else if (mapper == 72 || mapper == 92) {
             if ((value & 0x30u) || (value & 0xc0u) == 0xc0u) return -1;
             if (!(jaleco_prev & 0x80u) && (value & 0x80u))
                 ux_bank = value & (mapper == 72 ? 7u : 15u);
@@ -1141,6 +1163,10 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     else if (family_direct(mapper)) {
         switch (mapper) {
+        case 40:
+            if (address != 0xffffu || value >= 8u) return -1;
+            direct_prg[0] = value;
+            break;
         case 18:
             if (address >= 0x8000u && address <= 0x8003u && value < 16u) {
                 unsigned reg = (address - 0x8000u) >> 1;

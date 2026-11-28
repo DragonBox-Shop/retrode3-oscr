@@ -38,5 +38,15 @@
     "reason": "Mapper 42 has an 8 KiB CHR bank and four bank bits on $8000 (Mesen2 Mapper42.h). The pinned 4 KiB loop repeats the lower half of ROM banks. Correct the stride and count; 128 KiB profile only.",
     "before": "    case 42:\n      banks = OSCR::Util::power<2>(NES_CHR);\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000, i & 0x0F);\n        dumpBankCHR(0x0, 0x1000);\n      }",
     "after": "    case 42:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000, i & 0x0F);\n        dumpBankCHR(0x0, 0x2000);\n      }"
+  },
+  {
+    "reason": "Mapper 40 NTDEC 2722 has fixed 8 KiB CHR-ROM; original CHR switch omitted mapper 40. Reuse fixed CHR case (NESdev mapper 040, Mesen2 Mapper40.h).",
+    "before": "    case 0:  // 8K\n    case 43:\n    case 55:",
+    "after": "    case 0:  // 8K\n    case 40:\n    case 43:\n    case 55:"
+  },
+  {
+    "reason": "Mapper 46 uses 8 KiB CHR banks, while NES_CHR is exponent in 4 KiB units; divide count by 2, preserve bank operands and loop.",
+    "before": "    case 46:\n      banks = OSCR::Util::power<2>(NES_CHR);  // 8k banks",
+    "after": "    case 46:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;  // 8k banks"
   }
 ]

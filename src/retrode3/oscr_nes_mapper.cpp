@@ -237,6 +237,10 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {40, "NTDEC 2722 FDS conversion", "fds40", RegisterFamily::Direct, 64, 64, 8, 8},
+        {46, "Color Dreams multicart", "colordreams46", RegisterFamily::LowLatch, 128, 1024, 64, 1024},
+        {93, "Sunsoft-2 / Sunsoft-3R", "sunsoft93", RegisterFamily::Latch, 128, 128, 0, 0},
+        {144, "Color Dreams OR bit 0", "colordreams144", RegisterFamily::Latch, 32, 128, 8, 128},
         {114, "SuperGame scrambled MMC3", "mmc3-114", RegisterFamily::LowLatch, 128, 256, 128, 256},
         {182, "Hosenkan scrambled MMC3", "mmc3-182", RegisterFamily::LowLatch, 128, 256, 128, 256},
         {286, "Waixing BS-5", "bs5", RegisterFamily::AddressLatch, 128, 128, 64, 64},
@@ -450,6 +454,7 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {40, 0xffff, 0, 7},
         {42, 0xe000, 0, 11}, {42, 0x8000, 0, 15},
         {67, 0x8800, 0, 63},
         {75, 0x8000, 0, 15}, {75, 0x9000, 0, 0}, {75, 0x9000, 2, 2},
@@ -496,6 +501,8 @@ static bool latch_register_allowed(unsigned mapper, unsigned data)
     case 70: case 152: return (data & ~0x7fu) == 0;
     case 89: return (data & ~0xf7u) == 0;
     case 180: return data < 8u;
+    case 93: return (data & ~0x71u) == 0u && (data & 1u);
+    case 144: return data < 4u || !(data & 15u);
     case 72: case 92: return (data & ~0xcfu) == 0u && (data & 0xc0u) != 0xc0u;
     case 232: return data <= 3u || (data <= 24u && !(data & 7u));
     case 34: case 96: return data < 4u;
@@ -737,6 +744,16 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 // of WRAM. Only the exact original ROM-bank ports are accepted.
 static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
+    // Color Dreams 46: outer register in place of WRAM, inner
+    // register in PRG window. Retain all original bank operands.
+    if (c.mapper == 46u && address == 0x8000u) {
+        if (c.chr_phase ? (data > 0x70u || (data & 15u)) : data > 1u)
+            unsupported();
+        prg_register(safe_register_address(0x8000u, static_cast<uint8_t>(data), c.io),
+                     static_cast<uint8_t>(data));
+        c.cache_valid = false;
+        return;
+    }
     // Scrambled MMC3: register index 4 maps to R6, 6 to R2.
     // The documented 114/182 outer CHR register selects 256 KiB,
     // not 128 KiB as the upstream operand assumes. For these
@@ -768,6 +785,11 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     }
     bool allowed = false;
     switch (c.mapper) {
+    case 46:
+        allowed = address == 0x6000u && (c.chr_phase ?
+            (!(data & 15u) && (data >> 1) < c.chr_kib / 8u) :
+            data < 16u && data * 2u < c.prg_kib / 32u);
+        break;
     case 312:
         // KS7013B decodes a PRG bank latch below $8000.
         allowed = !c.chr_phase && address == 0x6000u && data < c.prg_kib / 16u;
@@ -1086,6 +1108,7 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 break;
             case RegisterFamily::Direct:
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
+                if (c.mapper == 40u && c.chr_phase) unsupported();
                 if (c.mapper == 42u && address != (c.chr_phase ? 0x8000u : 0xe000u))
                     unsupported();
                 if (c.mapper == 67u && !c.chr_phase) unsupported();
@@ -1182,6 +1205,17 @@ void generated_write(unsigned address, unsigned data, bool serial)
                     unsupported();
                 break;
             case RegisterFamily::Latch:
+                // Sunsoft-3R only decodes writes in the PRG-ROM
+                // window. Suppress upstream access to absent WRAM.
+                if (c.mapper == 93u && address == 0x6000u) {
+                    if (c.chr_phase || data >= c.prg_kib / 16u) unsupported();
+                    return;
+                }
+                if (c.mapper == 93u && (c.chr_phase || address != 0x8000u ||
+                    (data >> 4) >= c.prg_kib / 16u)) unsupported();
+                if (c.mapper == 144u && (address < 0xffb0u || address > 0xffbfu ||
+                    (c.chr_phase ? ((data & 15u) || (data >> 4) >= c.chr_kib / 8u) :
+                     data >= c.prg_kib / 32u))) unsupported();
                 // BNROM shares an upstream case with NINA-001. The
                 // NINA register at $7FFD is not a BNROM bank latch;
                 // suppress it on the explicitly selected BNROM profile.

@@ -1,5 +1,35 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## NTDEC 2722, Color Dreams und Sunsoft-3R (2026-11-28)
+
+- Vier weitere Mapper-IDs: 40, 46, 93, 144. 145 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 40: 64/8 KiB PRG/CHR, Submapper 0, NTDEC 2722.
+  Nur E000-Dekodierung (Upstream FFFF) fuer das 8-KiB-
+  Fenster C000. Fehlender CHR-Fall per Generatorpatch
+  zur vorhandenen festen 8-KiB-Routine hinzugefuegt.
+  Submapper 1 mit Outer-Bank bleibt gesperrt.
+- 46: 128-1024 KiB PRG, 64-1024 KiB CHR, Submapper 0.
+  Outer-Latch 6000, inneres PRG-Latch konfliktfrei.
+  Generatorpatch korrigiert CHR-Bankanzahl (4-KiB-Exponent,
+  8-KiB-Fenster). Keine WRAM-Zugriffe ausser Banklatch.
+- 93: 128 KiB PRG / CHR-RAM, Sunsoft-3R. Unterdrueckt
+  unnoetigen 6000-Zugriff; PRG-Latch mit CHR-RAM-enable
+  und konfliktfreiem ROM-Byte. Fantasy Zone im Katalog.
+- 144: 32-128 KiB PRG, 8-128 KiB CHR, Color Dreams
+  mit OR-Verhalten von Bit 0. Exakt passendes ROM-Byte
+  vermeidet auch diese Sonderform des Buskonflikts.
+- Fuenf neue Mock-Konfigurationen mit Payload, Trace,
+  schreibfreier Probe und Batteriesperre.
+- Referenzen: NESdev Mapper 040/093, Color Dreams;
+  Mesen2 Mapper40.h, ColorDreams46.h, ColorDreams.h,
+  Sunsoft93.h. 35 bleibt wegen widerspruechlicher
+  ASIC-/CHR-Beschreibung offen.
+- Sanni-Original, Generator selbst und Kernel unveraendert.
+  Zwei streng passende Generatorpatches hinzugefuegt.
+  Build, Mock-Lauf und physische Tests noch offen.
+
+
 ## Scrambled MMC3 und Waixing BS-5 (2026-11-28)
 
 - Drei weitere Mapper-IDs: 114, 182, 286. 141 von 195
