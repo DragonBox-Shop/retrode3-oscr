@@ -1,5 +1,32 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Mindkids SMD172B FPGA (2026-11-28)
+
+- Mapper 446: 176 von 195 Upstream-PRG-Switch-IDs
+  mit begrenzten Freigaben (90,26 Prozent).
+- 512 KiB PRG / 128 KiB CHR-RAM, Submapper 2;
+  1024 KiB PRG / 256 KiB CHR-RAM, Submapper 3;
+  jeweils ohne Batterie. Geometrien entsprechen A Boy
+  and His Blob LRG und Hammerin' Harry 2 Retro-Bit.
+- Supervisor-Register 5001/5002 waehlen 8-KiB-ROM-Bank
+  direkt bei 8000. Kein Write in Flash-Fenster, kein
+  Mapper-Lock, keine RAM-Steuerung. Supervisor-Power-on-
+  Zustand vorausgesetzt; Hardware und CRC noch pruefen.
+- Generatorpatch entfernt unnoetige 5003/5005 und 8000-
+  Writes, behebt uint8_t-Schleifenzaehler fuer groessere
+  ROMs (groessere Layouts bleiben dennoch gesperrt).
+- Zwei Mock-Konfigurationen mit voller Payload, exaktem
+  Supervisor-Trace und negativen Layouttests. Capability-
+  Liste aktualisiert; Runtime-Geometrie erzwingt Paare.
+- Referenzen: https://www.nesdev.org/wiki/NES_2.0_Mapper_446 ,
+  FCEUmm src/boards/446.c (sync_supervisor, applyMode).
+- 74/195 noch offen: CHR-RAM verdeckt Teile des CHR-ROM;
+  kein ungeprueftes Padding oder PPU-Schreiben.
+- Alle 20 Patch-Anker sequenziell geprueft.
+  Sanni-Original, Generator selbst und Kernel unveraendert.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## FDS-Konvertierung 43, MMC3 52 und Safety-Audit 182 (2026-11-28)
 
 - Zwei weitere Mapper-IDs: 43 und 52. 175 von 195

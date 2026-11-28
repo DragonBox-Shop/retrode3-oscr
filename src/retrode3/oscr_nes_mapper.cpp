@@ -188,6 +188,7 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {209, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {211, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {52, "BMC Mario 7-in-1 (MMC3)", "mmc3-52", RegisterFamily::OuterMmc3, 512, 512, 512, 512},
+        {446, "Mindkids SMD172B FPGA (supervisor ROM read)", "smd172b", RegisterFamily::LowLatch, 512, 1024, 0, 0},
         {43, "YS-612 FDS conversion", "fds43", RegisterFamily::LowLatch, 80, 80, 8, 8},
         {126, "TEC9719 (swapped CHR lines)", "tec9719-126", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
         {422, "TEC9719 / ING003C", "tec9719-422", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
@@ -318,6 +319,7 @@ unsigned family_submapper_mask(unsigned mapper)
 {
     switch (mapper) {
     case 185: return 0xf0u; // documented CHR-enable values 0..3.
+    case 446: return (1u << 2) | (1u << 3); // documented non-battery layouts only.
     case 399: return 1u << 1; // rewired register window only.
     case 396: return 3u; // standard and YY850437C, same bank register decoding.
     case 34: return 1u << 2; // explicit BNROM, not NINA-001.
@@ -376,6 +378,9 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 }
 bool geometry(unsigned mapper, unsigned submapper, unsigned prg, unsigned chr)
 {
+    if (mapper == 446u)
+        return chr == 0u && ((submapper == 2u && prg == 512u) ||
+                            (submapper == 3u && prg == 1024u));
     if (const FamilyProfile *p = family_profile(mapper)) {
         if (submapper >= 16u || !(family_submapper_mask(mapper) & (1u << submapper)))
             return false;
@@ -932,6 +937,12 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     }
     bool allowed = false;
     switch (c.mapper) {
+    case 446:
+        // Supervisor mode at power-on: select PRG A13..A28.
+        // No mapper lock, flash command, or CHR-RAM write enable.
+        allowed = !c.chr_phase && ((address == 0x5002u && data == 0u) ||
+            (address == 0x5001u && data < c.prg_kib / 8u));
+        break;
     case 43:
         // YS-612: bank permutation and fixed upper-window swap only.
         // No IRQ controls at $4122/$8122.

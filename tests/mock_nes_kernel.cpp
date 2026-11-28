@@ -24,7 +24,7 @@ bool family_address(unsigned m)
 }
 bool family_low(unsigned m)
 {
-    return m == 43 || m == 36 || m == 91 || m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 446 || m == 43 || m == 36 || m == 91 || m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
@@ -42,6 +42,7 @@ unsigned multicart396_outer = 0u, multicart396_inner = 0u;
 unsigned pegasus_outer = 0u, pegasus_inner = 0u;
 unsigned jy91_prg = 0u, jy91_chr = 0u;
 unsigned fds43_bank = 0u; bool fds43_swap = false;
+unsigned smd172_prg = 0u;
 unsigned txc36_stage = 0u, txc36_acc = 0u;
 bool txc36_invert = false, txc36_increment = false;
 unsigned cn185_enable = 0u; bool cn185_selected = false;
@@ -352,6 +353,11 @@ void init()
 }
 unsigned char mapped_prg(unsigned address)
 {
+    if (mapper == 446) {
+        unsigned bank = address < 0xa000u ? smd172_prg : address < 0xc000u ? smd172_prg + 1u :
+            (prg_size == 1024u * 1024u ? 30u : 62u) + ((address >> 13) & 1u);
+        return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
+    }
     if (mapper == 43) {
         if (address >= 0x6000u && address < 0x8000u)
             return rom_prg[(fds43_swap ? 0u : 2u) * 8192u + (address & 0x1fffu)];
@@ -1076,6 +1082,11 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 446:
+            if (address == 0x5002u && value == 0u) smd172_prg &= 255u;
+            else if (address == 0x5001u && value < prg_size / 8192u) smd172_prg = value;
+            else return -1; // Reject even single flash-window writes.
+            break;
         case 43: {
             static const unsigned lut[8] = {4, 3, 5, 3, 6, 3, 7, 3};
             if (address == 0x4022u && value < 8u) fds43_bank = lut[value];
