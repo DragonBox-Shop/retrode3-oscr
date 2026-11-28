@@ -1,5 +1,26 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## TXC, NTDEC und weitere Adress-Latches (2026-11-28)
+
+- 4 weitere Mapper-IDs: 189, 213, 221, 288. 122 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 189: exakt 128/128 oder 256/256 KiB PRG/CHR. PRG-Latch
+  $4132, CHR per MMC3-Register 2. A001=80 unterdrueckt,
+  keine RAM-Freigabe. Submapper 0 ohne Batterie.
+- 213: 128/64 KiB, Adressbits A1/A2 fuer PRG, A3-A5 fuer CHR.
+  221: 512 KiB PRG/CHR-RAM, zwei Adress-Latches; nur NROM-128.
+  288: 128/64 KiB, A3/A4 PRG, A0-A2 CHR. Adressen bleiben
+  exakt erhalten, ROM-Datenbyte wird fuer Buskonfliktvermeidung
+  gespiegelt. Keine SRAM-/Flash-Freigabe.
+- Verglichen mit Mesen2: Txc/MMC3_189.h, Unlicensed/Mapper213.h,
+  Ntdec/Mapper221.h, Unlicensed/Gkcx1.h. 46 hat eine abweichende
+  CHR-Schleifenlaenge, 290 selektiert in Sannis PRG-Schleife
+  nicht eindeutig die ungerade 16-KiB-Bank. Beide offen.
+- 5 neue Mock-Konfigurationen. Sanni-Original, Generator und
+  Patchliste unveraendert. Kein Kernel-Edit. Build, Mock-Lauf
+  und physische Tests noch offen.
+
+
 ## FDS-Konvertierungen und CPU-ROM-Fenster (2026-11-28)
 
 - Vier weitere Mapper-IDs: 42, 50, 120, 125; 118 von 195

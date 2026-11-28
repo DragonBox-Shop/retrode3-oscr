@@ -256,7 +256,7 @@ class TestNesMapperBanks(unittest.TestCase):
         schema = cap["selection_schema"]
         field = next(f for f in schema["fields"] if f["id"] == "mapper")
         self.assertEqual(set(v["value"] for v in field["values"]
-                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 37, 38, 42, 44, 45, 47, 48, 49, 50, 56, 57, 58, 59, 61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 73, 75, 76, 77, 78, 79, 80, 82, 85, 86, 87, 88, 89, 90, 94, 95, 107, 111, 112, 113, 115, 116, 117, 118, 119, 120, 125, 134, 140, 146, 148, 152, 154, 155, 157, 158, 174, 177, 180, 184, 200, 201, 202, 203, 206, 207, 209, 210, 211, 212, 214, 225, 226, 228, 229, 235, 237, 240, 241, 242, 248, 255, 268, 289, 314, 332, 351})
+                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 37, 38, 42, 44, 45, 47, 48, 49, 50, 56, 57, 58, 59, 61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 73, 75, 76, 77, 78, 79, 80, 82, 85, 86, 87, 88, 89, 90, 94, 95, 107, 111, 112, 113, 115, 116, 117, 118, 119, 120, 125, 134, 140, 146, 148, 152, 154, 155, 157, 158, 174, 177, 180, 184, 189, 200, 201, 202, 203, 206, 207, 209, 210, 211, 212, 213, 214, 221, 225, 226, 228, 229, 235, 237, 240, 241, 242, 248, 255, 268, 288, 289, 314, 332, 351})
 
     def test_bank_order_and_crc_for_mappers_2_3_4_7(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
@@ -1110,6 +1110,57 @@ class TestNesMapperBanks(unittest.TestCase):
             job["output"] += ".blocked"
             events = self.run_cli(mapper, [job], env)
             self.assertEqual(events[-1]["event"], "error", (mapper, events))
+            self.assertFalse(os.path.exists(log))
+
+    def test_txc_ntdec_and_gk_address_latches(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c in ((189, 128, 128), (189, 256, 256),
+                             (213, 128, 64), (221, 512, 0), (288, 128, 64)):
+            name = "txc-ntdec-gk-%d-%d" % (mapper, p)
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, p, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:], (mapper, p))
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            if mapper == 189:
+                expected = [(0x4132, i << 4, 10) for i in range(p // 32)]
+                for i in range(c):
+                    expected.extend([(0x8000, 2, 10), (0x8001, i, 10)])
+                self.assertEqual(writes, expected)
+            else:
+                if mapper == 213:
+                    expected = [0x8000 + 2*i for i in range(p // 32)]
+                    expected += [0x8000 + 8*i for i in range(c // 8)]
+                elif mapper == 221:
+                    expected = []
+                    for i in range(p // 16):
+                        expected.extend([0x8000 + ((i << 2) & 0xe0),
+                                         0xc000 + (i & 7)])
+                else:
+                    expected = [0x8000 + 8*i for i in range(p // 32)]
+                    expected += [0x8000 + i for i in range(c // 8)]
+                self.assertEqual([addr for addr, value, mode in writes], expected)
+                self.assertTrue(all(mode == 10 for addr, value, mode in writes))
+            os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
 
     def test_smd133_outer_register_windows_and_nes2_header(self):

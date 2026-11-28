@@ -20,15 +20,16 @@ bool family_pulse(unsigned m)
 unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
-    return m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 214 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255;
+    return m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
 }
 bool family_low(unsigned m)
 {
     return m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
-           m == 146 || m == 184 || m == 207 || m == 240;
+           m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
 unsigned nsf_banks[8] = {0, 0, 0, 0, 0, 0, 0, 255};
+unsigned ntdec221_outer = 0u, ntdec221_inner = 0u;
 bool family_outer(unsigned m)
 {
     switch (m) {
@@ -335,8 +336,11 @@ unsigned char mapped_prg(unsigned address)
     if (family_address(mapper)) {
         if (mapper == 229 && ux_bank == 0u)
             return rom_prg[offset];
-        if (mapper == 58 || mapper == 201 || mapper == 235)
+        if (mapper == 58 || mapper == 201 || mapper == 213 || mapper == 235 || mapper == 288)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
+        if (mapper == 221)
+            return rom_prg[((ntdec221_outer | ntdec221_inner) * 16384u +
+                            (offset & 0x3fffu)) % prg_size];
         return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
     }
     if (mapper == 80 || mapper == 82 || mapper == 207) {
@@ -429,6 +433,8 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 189 && address >= 0x1000u && address < 0x1400u)
+        return rom_chr[(mmc_chr_bank * 1024u + (address & 0x3ffu)) % chr_size];
     if (mapper == 42) return rom_chr[(cn_bank * 8192u + address) % chr_size];
     if (mapper == 67)
         return rom_chr[(direct_chr[0] * 2048u + (address & 0x7ffu)) % chr_size];
@@ -768,6 +774,20 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         // address or a nonmatching data value cannot pass this bus.
         if (address < 0x8000u || mapped_prg(address) != value) return -1;
         switch (mapper) {
+        case 213:
+            ax_bank = (address >> 1) & 3u;
+            cn_bank = (address >> 3) & 7u;
+            break;
+        case 221:
+            if ((address & 0xc000u) == 0x8000u) {
+                if (address & 0x0102u) return -1;
+                ntdec221_outer = (address & 0xfcu) >> 2;
+            } else ntdec221_inner = address & 7u;
+            break;
+        case 288:
+            ax_bank = (address >> 3) & 3u;
+            cn_bank = address & 7u;
+            break;
         case 58:
             if (address & 0x40u) return -1; // fixture only uses NROM-256
             ax_bank = (address & 7u) >> 1;
@@ -824,6 +844,12 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 189:
+            if (address == 0x4132u) ax_bank = (value | (value >> 4)) & 7u;
+            else if (address == 0x8000u && value == 2u) mmc_mode = value;
+            else if (address == 0x8001u && mmc_mode == 2u) mmc_chr_bank = value;
+            else return -1;
+            break;
         case 50:
             if (address != 0x4022u || value >= 16u) return -1;
             direct_prg[0] = (value & 8u) | ((value & 1u) << 2) | ((value & 6u) >> 1);

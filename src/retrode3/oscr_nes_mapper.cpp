@@ -233,6 +233,10 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {50, "761214 FDS conversion", "fds50", RegisterFamily::LowLatch, 128, 128, 0, 0},
         {120, "Tobidase Daisakusen conversion", "fds120", RegisterFamily::LowLatch, 96, 96, 0, 0},
         {125, "LH32 / Monty conversion", "lh32", RegisterFamily::LowLatch, 128, 128, 0, 0},
+        {189, "TXC MMC3 / 32K PRG latch", "txc189", RegisterFamily::Direct, 128, 256, 128, 256},
+        {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
+        {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {56, "Kaiser KS202 / KS7022C", "kaiser202", RegisterFamily::Direct, 256, 256, 128, 128},
         {201, "Novel Diamond multicart", "multicart201", RegisterFamily::AddressLatch, 32, 128, 8, 64},
         {214, "NROM-128 multicart", "multicart214", RegisterFamily::AddressLatch, 16, 64, 8, 32},
@@ -277,6 +281,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair ntdec[] = {{3072, 0}};
     static const GeometryPair fds42[] = {{128, 0}, {128, 128}};
     static const GeometryPair fds120[] = {{96, 0}};
+    static const GeometryPair txc189[] = {{128, 128}, {256, 256}};
     static const GeometryPair et113[] = {{640, 0}};
     static const GeometryPair et4310[] = {{256, 128}, {512, 256}, {1024, 512}, {2048, 1024}};
     static const GeometryPair active[] = {{256, 128}, {1536, 512}};
@@ -285,6 +290,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     switch (mapper) {
     case 42: count = sizeof(fds42) / sizeof(fds42[0]); return fds42;
     case 120: count = sizeof(fds120) / sizeof(fds120[0]); return fds120;
+    case 189: count = sizeof(txc189) / sizeof(txc189[0]); return txc189;
     case 45: count = sizeof(cyclic45) / sizeof(cyclic45[0]); return cyclic45;
     case 63: count = sizeof(ntdec) / sizeof(ntdec[0]); return ntdec;
     case 225: case 255: count = sizeof(et4310) / sizeof(et4310[0]); return et4310;
@@ -560,9 +566,29 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
 static void address_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
     if (address < 0x8000u || address > 0xffffu) unsupported();
-    if (c.mapper != 229u && c.mapper != 225u && c.mapper != 255u && data != 0u) unsupported();
+    if (c.mapper != 229u && c.mapper != 225u && c.mapper != 255u &&
+        c.mapper != 288u && data != 0u) unsupported();
     bool allowed = false;
     switch (c.mapper) {
+    case 213:
+        // A1/A2 select a 32 KiB PRG bank, A3-A5 select CHR.
+        allowed = c.chr_phase ? (address & ~0x38u) == 0x8000u :
+                               (address & ~6u) == 0x8000u;
+        break;
+    case 221:
+        // Two address-only latches: outer bank in A5/A6, then
+        // inner bank in A0-A2. Only NROM-128 mode is permitted.
+        allowed = !c.chr_phase &&
+            ((address >= 0x8000u && address <= 0x8060u && !(address & 31u)) ||
+             (address >= 0xc000u && address <= 0xc007u));
+        break;
+    case 288:
+        // Data is ignored; preserve the address and mirror the ROM
+        // byte, as with other address-only latches.
+        allowed = c.chr_phase ?
+            (data < c.chr_kib / 8u && address == 0x8000u + data) :
+            (data < c.prg_kib / 32u && address == 0x8000u + (data << 3));
+        break;
     case 58:
         allowed = c.chr_phase ? (address & ~0x38u) == 0x8000u :
                                (address & ~6u) == 0x8000u;
@@ -777,6 +803,26 @@ void generated_write(unsigned address, unsigned data, bool serial)
         uint8_t byte = static_cast<uint8_t>(data & (c.mapper == 75u ? 15u : 255u));
         if (nes_write(static_cast<uint16_t>(address), &byte, 1, NES_MODE_REG) != 1)
             throw std::runtime_error("NES register strobe failed (updated kernel required)");
+        c.cache_valid = false;
+        return;
+    }
+    // TXC 189 has a separate 32 KiB PRG latch and ordinary MMC3
+    // CHR registers. Do not enable RAM merely because the shared
+    // upstream CHR switch starts with an A001=80 write.
+    if (c.mapper == 189u) {
+        if (serial || data > 255u) unsupported();
+        if (!c.chr_phase) {
+            if (address != 0x4132u || (data & 15u) ||
+                (data >> 4) >= c.prg_kib / 32u) unsupported();
+            cpu_mapper_register(CpuRegisterSpace::Expansion,
+                                static_cast<uint16_t>(address), static_cast<uint8_t>(data));
+        } else {
+            if (address == 0xa001u && data == 0x80u) return;
+            if (address == 0x8000u && data == 2u) c.register_select = data;
+            else if (address != 0x8001u || c.register_select != 2u ||
+                     data >= c.chr_kib) unsupported();
+            prg_register(static_cast<uint16_t>(address), static_cast<uint8_t>(data));
+        }
         c.cache_valid = false;
         return;
     }
