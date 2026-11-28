@@ -24,7 +24,7 @@ bool family_address(unsigned m)
 }
 bool family_low(unsigned m)
 {
-    return m == 91 || m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 36 || m == 91 || m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
@@ -41,6 +41,9 @@ unsigned realtec_outer = 0u, realtec_inner = 0u;
 unsigned multicart396_outer = 0u, multicart396_inner = 0u;
 unsigned pegasus_outer = 0u, pegasus_inner = 0u;
 unsigned jy91_prg = 0u, jy91_chr = 0u;
+unsigned txc36_stage = 0u, txc36_acc = 0u;
+bool txc36_invert = false, txc36_increment = false;
+unsigned cn185_enable = 0u; bool cn185_selected = false;
 unsigned ntd03_prg = 0u; bool ntd03_nrom128 = false;
 unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
@@ -122,7 +125,7 @@ bool family_mmc3(unsigned m)
 bool family_direct(unsigned m)
 {
     switch (m) {
-    case 104: case 122: case 142: case 272: case 396: case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
+    case 185: case 399: case 104: case 122: case 142: case 272: case 396: case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
     case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
@@ -377,7 +380,12 @@ unsigned char mapped_prg(unsigned address)
                         ((cyclic_reg[2] & 0xc0u) << 2);
         return rom_prg[(bank * 8192u + (offset & 0x1fffu)) % prg_size];
     }
-    if (mapper == 87 || mapper == 184 || mapper == 122) return rom_prg[offset % prg_size];
+    if (mapper == 87 || mapper == 184 || mapper == 122 || mapper == 185) return rom_prg[offset % prg_size];
+    if (mapper == 399) {
+        const unsigned bank = address < 0xc000u ? ax_bank * 2u + ((address >> 13) & 1u) :
+            (address >= 0xe000u ? prg_size / 8192u - 1u : 0u);
+        return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
+    }
     if (mapper == 104) {
         const unsigned bank = pegasus_outer * 16u + (address < 0xc000u ? pegasus_inner : 15u);
         return rom_prg[(bank * 16384u + (offset & 0x3fffu)) % prg_size];
@@ -537,6 +545,7 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 185) return cn185_selected ? rom_chr[address % chr_size] : 0xffu;
     if (mapper == 40 || mapper == 55) return rom_chr[address % chr_size];
     if (mapper == 46)
         return rom_chr[((((cd46_outer & 0xf0u) >> 1) | ((cd46_inner & 0x70u) >> 4)) * 8192u + address) % chr_size];
@@ -1045,6 +1054,18 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 36:
+            if (address == 0x4101u) txc36_invert = (value & 0x10u) != 0;
+            else if (address == 0x4102u) txc36_stage = (value >> 4) & 3u;
+            else if (address == 0x4103u) txc36_increment = (value & 0x10u) != 0;
+            else if (address == 0x4100u) {
+                if (txc36_increment) ++txc36_acc;
+                else txc36_acc = txc36_stage ^ (txc36_invert ? 3u : 0u);
+            } else if (address == 0x4200u) cn_bank = value & 15u;
+            else if (address >= 0x8000u && mapped_prg(address) == value)
+                ax_bank = txc36_acc & 3u;
+            else return -1;
+            break;
         case 91:
             if (address == 0x8000u && mapped_prg(address) == value) {}
             else if (address == 0x7000u && value < 16u) jy91_prg = value;
@@ -1298,6 +1319,17 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     else if (family_direct(mapper)) {
         switch (mapper) {
+        case 185: {
+            const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
+            cn185_enable = sub ? static_cast<unsigned>(std::atoi(sub)) - 4u : 0u;
+            if (address < 0x8000u || mapped_prg(address) != value || cn185_enable > 3u) return -1;
+            cn185_selected = (value & 3u) == cn185_enable;
+            break;
+        }
+        case 399:
+            if (address != 0xe001u || value >= 8u) return -1;
+            ax_bank = value;
+            break;
         case 104:
             if (mapped_prg(address) != value) return -1;
             if (address < 0xc000u && value < 5u) pegasus_outer = value;

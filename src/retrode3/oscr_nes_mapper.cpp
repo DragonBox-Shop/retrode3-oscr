@@ -243,6 +243,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {36, "TXC 01-22000-400 (ASIC)", "txc36", RegisterFamily::LowLatch, 64, 128, 64, 128},
+        {185, "CNROM with CHR protection", "cnrom185", RegisterFamily::Direct, 16, 32, 8, 8},
+        {399, "Star Versus (rewired CPLD)", "starversus", RegisterFamily::Direct, 128, 128, 0, 0},
         {91, "J.Y. YY830624C/JY830848C", "jy91", RegisterFamily::LowLatch, 128, 128, 32, 512},
         {104, "Pegasus Golden Five", "pegasus104", RegisterFamily::Direct, 1280, 1280, 0, 0},
         {122, "J.Y. Mahjong (dual CHR latch)", "jy122", RegisterFamily::Direct, 32, 32, 32, 32},
@@ -309,6 +312,8 @@ const FamilyProfile *family_profile(unsigned mapper)
 unsigned family_submapper_mask(unsigned mapper)
 {
     switch (mapper) {
+    case 185: return 0xf0u; // documented CHR-enable values 0..3.
+    case 399: return 1u << 1; // rewired register window only.
     case 396: return 3u; // standard and YY850437C, same bank register decoding.
     case 34: return 1u << 2; // explicit BNROM, not NINA-001.
     case 196: return (1u << 1) | (1u << 2); // physical A1/A2 wiring, normal PRG banking only.
@@ -326,6 +331,7 @@ unsigned family_submapper_mask(unsigned mapper)
 }
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
+    static const GeometryPair txc36[] = {{64, 64}, {128, 128}};
     static const GeometryPair pegasus[] = {{1280, 0}};
     static const GeometryPair malee[] = {{48, 8}};
     static const GeometryPair realtec[] = {{128, 64}, {256, 128}, {512, 0}};
@@ -342,6 +348,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 36: count = sizeof(txc36) / sizeof(txc36[0]); return txc36;
     case 104: count = sizeof(pegasus) / sizeof(pegasus[0]); return pegasus;
     case 55: count = sizeof(malee) / sizeof(malee[0]); return malee;
     case 236: count = sizeof(realtec) / sizeof(realtec[0]); return realtec;
@@ -483,6 +490,7 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {185, 0x8000, 0, 0}, {399, 0xe001, 0, 7},
         {104, 0x8000, 0, 4}, {104, 0xc000, 0, 15},
         {122, 0x8000, 0, 7},
         {142, 0xe000, 1, 1}, {142, 0xf000, 0, 15},
@@ -832,6 +840,20 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 // of WRAM. Only the exact original ROM-bank ports are accepted.
 static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
+    // TXC 36 copies its internal accumulator on any PRG write.
+    // The pinned routine includes a redundant initial strobe and
+    // enables increment mode after copying; neither changes the
+    // selected ROM page. Keep the sequence, mirror the ROM byte.
+    if (c.mapper == 36u && address >= 0x8000u) {
+        if (c.chr_phase ||
+            !((address == 0xffffu && data == 0xffu) ||
+              (address >= 0xffa0u && address < 0xffa0u + c.prg_kib / 32u &&
+               data == ((address - 0xffa0u) << 4)))) unsupported();
+        prg_register(static_cast<uint16_t>(address),
+                     ReadBus().nes_byte(static_cast<uint16_t>(address), NesSpace::Prg));
+        c.cache_valid = false;
+        return;
+    }
     // J.Y. 91: address-only outer latch. These bounded profiles
     // fit one outer bank in both PRG and CHR; mirror the current
     // ROM byte at the exact address rather than drive arbitrary data.
@@ -893,6 +915,12 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     }
     bool allowed = false;
     switch (c.mapper) {
+    case 36:
+        allowed = c.chr_phase ? (address == 0x4200u && data < c.chr_kib / 8u) :
+            ((address == 0x4100u || address == 0x4101u) && data == 0u) ||
+            (address == 0x4102u && !(data & 15u) && (data >> 4) < c.prg_kib / 32u) ||
+            (address == 0x4103u && (data == 0u || data == 0xffu));
+        break;
     case 91:
         // Separate PRG and CHR windows; no IRQ or mirroring writes.
         allowed = c.chr_phase ? (address == 0x6000u && data < c.chr_kib / 2u) :
@@ -1246,6 +1274,27 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
                 if ((c.mapper == 40u || c.mapper == 97u || c.mapper == 142u ||
                      c.mapper == 396u) && c.chr_phase) unsupported();
+                if (c.mapper == 399u && (c.chr_phase || c.submapper != 1u))
+                    unsupported();
+                if (c.mapper == 185u) {
+                    if (!c.chr_phase || c.submapper < 4u || c.submapper > 7u)
+                        unsupported();
+                    // Only D0/D1 select CHR enable. Match the entire ROM
+                    // byte, even when the exact two-bit value is absent.
+                    ReadBus bus;
+                    uint8_t bytes[512];
+                    for (unsigned base = 0x8000u; base < 0x10000u; base += sizeof(bytes)) {
+                        check_cancel(c.io);
+                        bus.nes_block(static_cast<uint16_t>(base), bytes, sizeof(bytes), NesSpace::Prg);
+                        for (unsigned j = 0; j < sizeof(bytes); ++j) {
+                            if ((bytes[j] & 3u) != c.submapper - 4u) continue;
+                            prg_register(static_cast<uint16_t>(base + j), bytes[j]);
+                            c.cache_valid = false;
+                            return;
+                        }
+                    }
+                    throw std::runtime_error("NES CNROM CHR-enable conflict-safe byte not found");
+                }
                 if (c.mapper == 104u) {
                     if (c.chr_phase) unsupported();
                     // Preserve outer/inner decode; never set the outer-lock bit.

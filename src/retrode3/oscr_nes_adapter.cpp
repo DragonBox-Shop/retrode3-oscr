@@ -508,6 +508,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     // The currently approved manual SMD133 profile is specifically
     // 512 KiB PRG and 256 KiB volatile CHR RAM (64 << 12 bytes).
     if (mapper == 268u) header[11] = 0x0cu;
+    if (mapper == 399u) header[11] = 9u; // 32 KiB volatile CHR-RAM.
     if (mapper == 153u) { header[10] = 0x70u; header[11] = 7u; }
     if (mapper == 159u) header[10] = 0x10u;
     if (mapper == 55u) header[10] = 5u; // 2 KiB volatile PRG-RAM.

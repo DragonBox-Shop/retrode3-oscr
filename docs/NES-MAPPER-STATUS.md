@@ -1,5 +1,34 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## TXC 36, CNROM 185 und Star Versus 399 (2026-11-28)
+
+- Drei weitere Mapper-IDs: 36, 185, 399. 170 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 36: 64/64 und 128/128 KiB PRG/CHR, Submapper 0,
+  TXC-ASIC. 4100-4103 und 4200, PRG-Strobes mit
+  konfliktfreiem ROM-Datenbyte an Originaladresse.
+  32/32 KiB PCB ohne ASIC bleibt offen.
+- 185: 16/32 KiB PRG, 8 KiB CHR, Submapper 4-7.
+  Generatorpatch ersetzt Open-Bus-Heuristik durch eine
+  einzige CHR-Bank; HAL setzt CS1/CS2 entsprechend
+  Submapper-4 und passt den gesamten ROM-Datenwert an.
+  Unbekannter Submapper 0 bleibt gesperrt.
+- 399: 128 KiB PRG, 32 KiB CHR-RAM, Submapper 1.
+  E001 ist dort die umverdrahtete PRG-Bankwahl; nur
+  Werte 0..7, keine anderen Ports. Standard-Submapper 0
+  bleibt gesperrt (E001 IRQ). CPLD/Flash-Hardwaretest offen.
+- Sieben Mock-Konfigurationen inkl. voller Payload,
+  Registertrace, schreibfreier Probe, Batterie- und
+  Submapper-Sperren. Capability-Liste aktualisiert.
+- Referenzen: https://www.nesdev.org/wiki/INES_Mapper_036 ,
+  https://www.nesdev.org/wiki/CNROM ,
+  FCEUmm src/boards/399.c, Mesen2 Txc22000.h/TxcChip.h.
+- 60 und 233 bleiben wegen Reset-/Power-Cycle-Sequenzen offen.
+- Sanni-Original, Generator selbst und Kernel unveraendert.
+  Ein eindeutiger Generatorpatch. Build, Mock-Lauf und
+  Hardwaretests noch offen.
+
+
 ## Bandai LZ93D50 ROM-only (2026-11-28)
 
 - Zwei weitere Mapper-IDs: 153 und 159. 167 von 195

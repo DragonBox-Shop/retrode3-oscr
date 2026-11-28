@@ -83,5 +83,10 @@
     "reason": "Mapper 122 is now assigned to J.Y. Mahjong with separate CHR latches at even/odd PRG addresses (FCEUmm 122.c, 2025). Separate from historical Sunsoft 184 alias and select lower CHR latch at $8000.",
     "before": "    case 122:\n    case 184:  // 16K/32K",
     "after": "    case 122:\n      banks = OSCR::Util::power<2>(NES_CHR);\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000, i);\n        dumpBankCHR(0x0, 0x1000);\n      }\n      break;\n\n    case 184:  // 16K/32K"
+  },
+  {
+    "reason": "Mapper 185 known NES2 submapper selects CHR-enable value (submapper minus four). Replace heuristic open-bus test with one 8 KiB read; HAL translates logical write to documented conflict-safe CS value.",
+    "before": "    case 185:                           // 8K [READ 32K TO OVERRIDE LOCKOUT]\n      for (size_t i = 0; i < 4; i++)    // Read 32K to locate valid 8K\n      {\n        write_prg_byte(0x8000, i);\n\n        uint8_t chrcheck = read_chr_byte(0);\n\n        for (size_t address = 0x0; address < 0x2000; address += 512)\n        {\n          for (size_t x = 0; x < 512; x++)\n          {\n            OSCR::Storage::Shared::buffer[x] = read_chr_byte(address + x);\n          }\n\n          if (chrcheck != 0xFF)\n          {\n            OSCR::Storage::Shared::writeBuffer();\n\n            OSCR::UI::ProgressBar::advance(512);\n          }\n        }\n      }\n      break;",
+    "after": "    case 185:\n      write_prg_byte(0x8000, 0);\n      dumpBankCHR(0x0, 0x2000);\n      break;"
   }
 ]
