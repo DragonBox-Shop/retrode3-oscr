@@ -511,9 +511,18 @@ unsigned char mapped_prg(unsigned address)
                 if (smd_submapper <= 3u)
                     outer |= ((r1 << 4) & 0x80u) | ((r1 << 6) & 0x100u) |
                         ((r1 << 8) & 0x200u) | ((r0 << 6) & 0xc00u);
-                else
+                else if (smd_submapper <= 5u)
                     outer |= (r0 << 3) & 0x180u;
+                else if (smd_submapper >= 10u || smd_submapper <= 7u)
+                    outer |= ((r1 << 3) & 0x80u) | ((r1 << 6) & 0x300u) |
+                        ((r0 << 6) & 0xc00u);
+                // Submapper 8/9: secondary latch remains at reset zero.
                 bank = (outer & ~mask) | (mmc_prg_bank & mask);
+                if (smd_submapper == 6u || smd_submapper == 7u) {
+                    const unsigned half = prg_size / 16384u;
+                    bank = (bank & (half - 1u)) |
+                        ((r0 & 0x80u) && (r0 & 8u) ? half : 0u);
+                }
             }
             return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
         }
@@ -828,10 +837,17 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
                 if ((reg == 0u && value > 3u) ||
                     (reg == 1u && value != 0x60u) ||
                     (reg >= 2u && value != 0u)) return -1;
-            } else if ((reg == 0u && (value & ~(smd_submapper <= 3u ? 7u : 0x37u))) ||
-                       (reg == 1u && ((value & 0x60u) != 0x60u ||
-                                      (value & ~(smd_submapper <= 3u ? 0x6eu : 0x60u)))) ||
-                       (reg >= 2u && value != 0u)) return -1;
+            } else {
+                const unsigned r0_mask = smd_submapper <= 3u ? 7u :
+                    smd_submapper <= 5u ? 0x37u :
+                    smd_submapper <= 7u ? 0x8fu : 7u;
+                if ((reg == 0u && (value & ~r0_mask)) ||
+                    (reg == 0u && smd_submapper >= 6u && smd_submapper <= 7u &&
+                     !(value & 0x80u)) ||
+                    (reg == 1u && ((value & 0x60u) != 0x60u ||
+                                   (value & ~(smd_submapper <= 3u ? 0x6eu : 0x60u)))) ||
+                    (reg >= 2u && value != 0u)) return -1;
+            }
             smd_outer[reg] = value;
             smd_seen |= 1u << reg;
         } else if (no_prg_ram && address >= 0x5000u && address < 0x5004u) {

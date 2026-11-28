@@ -1,5 +1,32 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## SMD133: interne Upstream-Faelle 997-999 (2026-11-28)
+
+- Interne Faelle 997/998/999 fuer Mapper 268.6-11.
+  Damit 181 von 195 Upstream-PRG-Switch-Faellen (92,82 %);
+  keine zusaetzlichen oeffentlichen Mapper-IDs.
+- Alle neuen Profile 512/1024/2048 KiB PRG, kein CHR-ROM,
+  keine Batterie. Groessere ROMs bleiben gesperrt.
+- 997: J-852C, zwei gleich grosse PRG-Chips. Generatorpatch
+  setzt R0 D7 explizit, D3 selektiert Chip. Erste Haelfte
+  nicht vom CHR-Register-Einschaltzustand abhaengig.
+  R1=60 fuer begrenzten inneren Adressraum. 128 KiB CHR-RAM.
+- 998: SMD72A_V5S_V01, 999: SMD172C-L1. Nur
+  normale MMC3-Bankwahl; keine Sekundaer-Latch-Clock,
+  CHR-RAM-Schutz oder Mirroring-Mode-Umschaltung.
+  256 KiB CHR-RAM als manueller Header-Standard.
+- Ein physisches Registerfenster 6000/5000 je nach Submapper;
+  A001=0, keine WRAM-Freigabe. 268.0/1 und die
+  Metal-Storm-Ausnahme unveraendert. Automatische Freigabe
+  weiterer SMD133-Module weiterhin gesperrt.
+- Sechs weitere Mock-Faelle, private-ID-Sperren erweitert.
+  2688 rechnerische Bankadresspruefungen; alle 21
+  Generatorpatch-Anker sequenziell geprueft.
+- Quellen: NESdev COOLBOY, FCEUmm 268.c.
+- Generator selbst, Sanni-Original und Kernel unveraendert.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## SMD133: interne Upstream-Faelle 995/996 (2026-11-28)
 
 - Sannis 995-999 sind interne Platzhalter fuer Mapper 268

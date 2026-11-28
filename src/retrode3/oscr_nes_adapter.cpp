@@ -510,7 +510,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     // Manual SMD133 profiles assume 256 KiB volatile CHR RAM
     // (64 << 12 bytes); a unique verified catalog match can supply
     // its original header, including smaller CHR-RAM configurations.
-    if (mapper == 268u) header[11] = 0x0cu;
+    if (mapper == 268u) header[11] = (submapper == 6u || submapper == 7u) ? 11u : 12u;
     if (mapper == 446u) header[11] = submapper == 2u ? 11u : 12u;
     if (mapper == 399u) header[11] = 9u; // 32 KiB volatile CHR-RAM.
     if (mapper == 153u) { header[10] = 0x70u; header[11] = 7u; }
@@ -833,7 +833,7 @@ int capabilities_json_v3(char *out, size_t len, char *err, size_t cap)
 {"when":{"mapper":66},"allow":{"submapper":[0],"prg_kib":[32,64,128],"chr_kib":[8,16,32]},"read_supported":true},
 {"when":{"mapper":71},"allow":{"submapper":[0],"prg_kib":[64,128,256],"chr_kib":[0]},"read_supported":true},
 {"when":{"mapper":206},"allow":{"submapper":[0],"prg_kib":[32,64,128],"chr_kib":[16,32,64]},"read_supported":true},
-{"when":{"mapper":268},"allow":{"submapper":[0,1,2,3,4,5],"prg_kib":[512,1024,2048],"chr_kib":[0]},"read_supported":true},
+{"when":{"mapper":268},"allow":{"submapper":[0,1,2,3,4,5,6,7,8,9,10,11],"prg_kib":[512,1024,2048],"chr_kib":[0]},"read_supported":true},
 {"when":{"mapper":268,"submapper":0},"allow":{"prg_kib":[512]},"read_supported":true},
 {"when":{"mapper":268,"submapper":1},"allow":{"prg_kib":[512]},"read_supported":true},
 {"when":{"mapper":268,"battery":true},"read_supported":false,"reason":"SMD133 battery-backed layout not approved"},

@@ -397,11 +397,11 @@ bool geometry(unsigned mapper, unsigned submapper, unsigned prg, unsigned chr)
             chr >= p->chr_min && chr <= p->chr_max;
     }
     // SMD133: retain the original 512 KiB profiles. Later revisions
-    // 2-5 use the upstream internal cases 995/996, never public IDs.
+    // 2-11 use upstream internal cases 995-999, never public IDs.
     // Keep the 8-bit generated inner bank operand in range.
     if (mapper == 268)
         return chr == 0u && ((submapper <= 1u && prg == 512u) ||
-            (submapper >= 2u && submapper <= 5u &&
+            (submapper >= 2u && submapper <= 11u &&
              (prg == 512u || prg == 1024u || prg == 2048u)));
     if (mapper == 1)
         return (submapper == 0 || (submapper == 5 && prg == 32u)) &&
@@ -481,7 +481,7 @@ void dump(unsigned mapper, unsigned submapper, unsigned prg_kib,
     const unsigned prg_exponent = mapper == 228u && prg_kib == 1536u ?
         6u : exponent(prg_kib, 16);
     const unsigned upstream_mapper = mapper == 268u && submapper >= 2u ?
-        (submapper <= 3u ? 995u : 996u) : mapper;
+        (995u + (submapper - 2u) / 2u) : mapper;
     OSCR::Cores::NES::generatedReadPRG(upstream_mapper, prg_exponent);
     if (chr_kib) {
         state.chr_phase = true;
@@ -1214,7 +1214,7 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 // but map the duplicate upstream 5xxx/6xxx writes to
                 // exactly one physical register window. Never enable RAM.
                 const unsigned bank = c.cyclic_index;
-                if (c.chr_phase || c.submapper > 5u || bank >= c.prg_kib / 8u)
+                if (c.chr_phase || c.submapper > 11u || bank >= c.prg_kib / 8u)
                     unsupported();
                 if (address == 0xa001u && data == 0x80u &&
                     bank == 0u && !c.smd_initialized) {
@@ -1224,9 +1224,15 @@ void generated_write(unsigned address, unsigned data, bool serial)
                            ((address >= 0x5000u && address <= 0x5003u) ||
                             (address >= 0x6000u && address <= 0x6003u))) {
                     const unsigned reg = address & 3u;
-                    const unsigned r0 = c.submapper <= 3u ?
-                        ((bank & 0x70u) >> 4) | ((bank & 0xc00u) >> 6) :
-                        ((bank & 0x70u) >> 4) | ((bank & 0x180u) >> 3);
+                    unsigned r0 = (bank & 0x70u) >> 4;
+                    if (c.submapper <= 3u)
+                        r0 |= (bank & 0xc00u) >> 6;
+                    else if (c.submapper <= 5u)
+                        r0 |= (bank & 0x180u) >> 3;
+                    else if (c.submapper <= 7u)
+                        r0 |= 0x80u | (bank >= c.prg_kib / 16u ? 8u : 0u);
+                    // 8/9: no extra-latch clock or CHR-RAM protection.
+                    // 10/11: no mirroring-mode changes required for ROM.
                     const unsigned r1 = c.submapper <= 3u ?
                         ((bank & 0x80u) >> 4) | ((bank & 0x100u) >> 6) |
                         ((bank & 0x200u) >> 8) | 0x60u : 0x60u;
