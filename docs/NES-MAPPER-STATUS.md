@@ -1,5 +1,33 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Konami VRC und Taito X1-005/X1-017 (2026-11-28)
+
+- 5 weitere Mapper-IDs: 23, 73, 80, 82, 207. 112 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 23: 128/128 KiB, Submapper 1 (VRC4f), 2 (VRC4e), 3 (VRC2b).
+  Gepinnter Generatorpatch ersetzt die ROM-Datums-Heuristik
+  durch logischen B001-Zugriff; HAL waehlt B004 nur fuer Submapper 2.
+  Nur passendes Swap-Register 9002 bzw. 9008, keines fuer VRC2b.
+  Keine RAM-/IRQ-/EEPROM-Operationen. 512-KiB-CHR-Varianten offen.
+- 73: 128 KiB PRG / CHR-RAM, F000 Bankregister, keine IRQ- oder
+  RAM-Steuerung. Batterievarianten weiterhin gesperrt.
+- 80/207: X1-005, 128 bzw. 256 KiB PRG, 128 KiB CHR.
+  82: historisches Mapper-82-Layout, 128 KiB PRG, 128/256 KiB CHR.
+  Nur 7EFA (PRG), 7EF6 (Modus/Mirroring), 7EF0/1 (2-KiB-CHR).
+  Kein RAM-Enable 7EF7-9, keine IRQ-Register. 207 Bit7-CHR-
+  Mirroring nicht gesetzt. 552 (physische X1-017-Adressreihenfolge)
+  separat; keine automatische Gleichsetzung mit Mapper 82.
+- 67/75: upstream write_reg_byte mit enger M2-/ROMSEL-Kopplung,
+  Timing-Audit erforderlich, noch keine Freigabe.
+- Quellen: https://www.nesdev.org/wiki/VRC2_and_VRC4 ,
+  https://www.nesdev.org/wiki/INES_Mapper_073 ,
+  https://www.nesdev.org/wiki/INES_Mapper_080 ,
+  https://www.nesdev.org/wiki/INES_Mapper_082 .
+- 8 neue Mock-Konfigurationen. Sanni-Original und Generator
+  unveraendert, ein deterministischer Patch. Kein Kernel-Edit.
+  Build, Mock-Lauf und physische Tests noch offen.
+
+
 ## Kaiser und weitere einfache Adress-Latches (2026-11-28)
 
 - 4 weitere Mapper-IDs: 56 (KS202/KS7022C), 201 (Novel Diamond),

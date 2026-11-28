@@ -222,6 +222,11 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {225, "ET-4310 / K-1010", "multicart225", RegisterFamily::AddressLatch, 256, 2048, 128, 1024},
         {242, "ET-113 dual ROM", "multicart242", RegisterFamily::AddressLatch, 640, 640, 0, 0},
         {255, "110-in-1", "multicart225", RegisterFamily::AddressLatch, 256, 2048, 128, 1024},
+        {23, "Konami VRC2b / VRC4e/f", "vrc23", RegisterFamily::Direct, 128, 128, 128, 128},
+        {73, "Konami VRC3", "vrc3", RegisterFamily::Direct, 128, 128, 0, 0},
+        {80, "Taito X1-005", "x1005", RegisterFamily::LowLatch, 128, 128, 128, 128},
+        {82, "Taito X1-017 (legacy layout)", "x1017", RegisterFamily::LowLatch, 128, 128, 128, 256},
+        {207, "Taito X1-005 (CHR mirroring)", "x1005", RegisterFamily::LowLatch, 256, 256, 128, 128},
         {56, "Kaiser KS202 / KS7022C", "kaiser202", RegisterFamily::Direct, 256, 256, 128, 128},
         {201, "Novel Diamond multicart", "multicart201", RegisterFamily::AddressLatch, 32, 128, 8, 64},
         {214, "NROM-128 multicart", "multicart214", RegisterFamily::AddressLatch, 16, 64, 8, 32},
@@ -253,6 +258,7 @@ unsigned family_submapper_mask(unsigned mapper)
     case 116: return 7u; // Huang-1/2 single-game MMC3 mode, not reset multicart.
     case 16: return (1u << 4) | (1u << 5);
     case 19: return (1u << 2) | (1u << 3) | (1u << 5);
+    case 23: return (1u << 1) | (1u << 2) | (1u << 3);
     case 21: case 85: return 1u << 1; // VRC4a and VRC7b wiring only.
     case 25: case 210: return (1u << 1) | (1u << 2);
     case 78: return (1u << 1) | (1u << 3);
@@ -401,6 +407,9 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {23, 0x8000, 0, 15}, {23, 0x9002, 0, 0}, {23, 0x9008, 0, 0},
+        {23, 0xb000, 0, 15}, {23, 0xb001, 0, 7},
+        {73, 0xf000, 0, 7},
         {56, 0xe000, 1, 1}, {56, 0xf000, 0, 31}, {56, 0xfc00, 0, 127},
         {177, 0x8000, 0, 31},
         {27, 0xa000, 0, 3}, {27, 0xb000, 0, 7}, {27, 0xb001, 0, 0},
@@ -649,6 +658,22 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
         allowed = address == 0x5fffu &&
                   (c.chr_phase ? data < 16u : data < 0x40u && !(data & 15u));
         break;
+    case 80: case 82: case 207:
+        // X1-005/X1-017 share the two 2 KiB CHR selectors.
+        // Never clock the internal RAM-enable registers $7EF7-$7EF9
+        // or IRQ registers. 207 has CHR bit 7 wired to mirroring;
+        // the approved 128 KiB CHR geometry never sets that bit.
+        if (!c.chr_phase) {
+            allowed = address == 0x7efau &&
+                (c.mapper == 82u ? !(data & 3u) &&
+                   (data >> 2) < c.prg_kib / 8u :
+                   data < c.prg_kib / 8u);
+        } else {
+            allowed = (address == 0x7ef6u && data == 0u) ||
+                ((address == 0x7ef0u || address == 0x7ef1u) &&
+                 !(data & 1u) && data < c.chr_kib);
+        }
+        break;
     case 87: case 184:
         allowed = c.chr_phase && address == 0x6000u &&
                   (c.mapper == 87u ? data < 4u : data < c.chr_kib / 4u);
@@ -815,6 +840,23 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 break;
             case RegisterFamily::Direct:
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
+                if (c.mapper == 23u) {
+                    // The pinned generated patch expresses a logical high
+                    // CHR nibble write at B001. Decode the known physical
+                    // submapper instead of guessing it from the ROM date.
+                    if (address == 0x9002u || address == 0x9008u) {
+                        if (c.chr_phase) unsupported();
+                        if (c.submapper == 3u ||
+                            address != (c.submapper == 2u ? 0x9008u : 0x9002u))
+                            return;
+                    } else if (address == 0xb000u || address == 0xb001u) {
+                        if (!c.chr_phase) unsupported();
+                        if (address == 0xb001u && c.submapper == 2u)
+                            address = 0xb004u;
+                    } else if (c.chr_phase && (address != 0x8000u || data != 15u))
+                        unsupported();
+                }
+                if (c.mapper == 73u && c.chr_phase) unsupported();
                 if (c.mapper == 56u) {
                     // KS202 select=1 targets CPU $8000-$9FFF; F000 also
                     // clocks the PAL's PRG-A17 bit. FC00 selects 1 KiB

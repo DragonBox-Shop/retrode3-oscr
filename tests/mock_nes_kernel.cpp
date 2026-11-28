@@ -25,7 +25,8 @@ bool family_address(unsigned m)
 bool family_low(unsigned m)
 {
     return m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
-           m == 111 || m == 113 || m == 140 || m == 146 || m == 184 || m == 240;
+           m == 80 || m == 82 || m == 111 || m == 113 || m == 140 ||
+           m == 146 || m == 184 || m == 207 || m == 240;
 }
 unsigned nsf_banks[8] = {0, 0, 0, 0, 0, 0, 0, 255};
 bool family_outer(unsigned m)
@@ -85,7 +86,7 @@ bool family_direct(unsigned m)
     case 18: case 22: case 24: case 26: case 32: case 33: case 48:
     case 65: case 68: case 112: case 117:
     case 21: case 25: case 85: case 210:
-    case 27: case 56: case 90: case 177: case 209: case 211: return true;
+    case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
     default: return false;
     }
 }
@@ -102,6 +103,8 @@ bool family_new(unsigned m)
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
 unsigned kaiser_selected = 0xffu;
+unsigned vrc23_submapper = 1u;
+bool vrc23_swapped = true;
 unsigned action53_select = 0xffu;
 unsigned bandai_submapper = 4u, mmc5_prg_mode = 3u, mmc5_chr_mode = 0u;
 unsigned mmc5_chr_upper = 0u;
@@ -130,6 +133,11 @@ void init()
     initialized = true;
     const char *m = std::getenv("RETRODE_MOCK_NES_MAPPER");
     if (m) mapper = static_cast<unsigned>(std::atoi(m));
+    if (mapper == 23) {
+        const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
+        if (sub) vrc23_submapper = static_cast<unsigned>(std::atoi(sub));
+        vrc23_swapped = vrc23_submapper != 3u;
+    }
     if (mapper == 16) {
         const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
         if (sub) bandai_submapper = static_cast<unsigned>(std::atoi(sub));
@@ -319,6 +327,11 @@ unsigned char mapped_prg(unsigned address)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
         return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
     }
+    if (mapper == 80 || mapper == 82 || mapper == 207) {
+        unsigned bank = address < 0xa000u ? direct_prg[0] :
+            (address >= 0xe000u ? prg_size / 8192u - 1u : (address >> 13) & 3u);
+        return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
+    }
     if (family_low(mapper))
         return rom_prg[(ax_bank * 32768u + offset) % prg_size];
     if (mapper == 1 || mapper == 155) {
@@ -371,8 +384,10 @@ unsigned char mapped_prg(unsigned address)
     }
     if (mapper == 177)
         return rom_prg[(ax_bank * 32768u + offset) % prg_size];
+    if (mapper == 23 && vrc23_swapped && address < 0xa000u)
+        return rom_prg[prg_size - 16384u + (address & 0x1fffu)];
     if (family_direct(mapper)) {
-        if (mapper == 24 || mapper == 26 || mapper == 68) {
+        if (mapper == 24 || mapper == 26 || mapper == 68 || mapper == 73) {
             unsigned bank = address < 0xc000u ? direct_prg[0] : prg_size / 16384u - 1u;
             return rom_prg[(bank * 16384u + (address & 0x3fffu)) % prg_size];
         }
@@ -408,6 +423,12 @@ unsigned char mapped_chr(unsigned address)
     }
     if (mapper == 77)
         return address < 0x800u ? rom_chr[(cn_bank * 2048u + address) % chr_size] : 0xffu;
+    if (mapper == 80 || mapper == 82 || mapper == 207) {
+        if (address < 0x1000u)
+            return rom_chr[(direct_chr[address >> 11] * 1024u +
+                            (address & 0x7ffu)) % chr_size];
+        return rom_chr[address % chr_size];
+    }
     if (mapper == 184)
         return rom_chr[(cn_bank * 4096u + (address & 0xfffu)) % chr_size];
     if (family_pulse(mapper) || mapper == 228 || family_address(mapper) || family_low(mapper))
@@ -785,6 +806,22 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             ax_bank = (value >> 4) & 3u;
             cn_bank = (value & 3u) | ((value & 0x40u) >> 4);
             break;
+        case 80: case 82: case 207:
+            if (address == 0x7efau) {
+                if (mapper == 82) {
+                    if (value & 3u || value >= 64u) return -1;
+                    direct_prg[0] = value >> 2;
+                } else {
+                    if (value >= 32u) return -1;
+                    direct_prg[0] = value;
+                }
+            } else if (address == 0x7ef6u && value == 0u) {
+                // In 207 this register is ignored; in 82 it also sets mode.
+            } else if ((address == 0x7ef0u || address == 0x7ef1u) &&
+                       !(value & 1u) && (mapper != 207 || value < 128u))
+                direct_chr[address - 0x7ef0u] = value;
+            else return -1;
+            break;
         case 79: case 146:
             if (address != 0x4100u || value >= 16u) return -1;
             ax_bank = (value >> 3) & 1u;
@@ -922,6 +959,21 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             else if (address == 0x8000u && value < 64u) direct_prg[0] = value;
             else if (address == 0x9000u && value < 64u) direct_chr[0] = value;
             else return -1;
+            break;
+        case 23:
+            if (address == 0x8000u && value < 16u) direct_prg[0] = value;
+            else if (vrc23_submapper != 3u && value == 0u &&
+                     address == (vrc23_submapper == 2u ? 0x9008u : 0x9002u))
+                vrc23_swapped = false;
+            else if (address == 0xb000u && value < 16u)
+                direct_chr[0] = (direct_chr[0] & 240u) | value;
+            else if (address == (vrc23_submapper == 2u ? 0xb004u : 0xb001u) && value < 8u)
+                direct_chr[0] = (direct_chr[0] & 15u) | (value << 4);
+            else return -1;
+            break;
+        case 73:
+            if (address != 0xf000u || value >= 8u) return -1;
+            direct_prg[0] = value;
             break;
         case 21:
             if (address == 0xa000u && value < 32u) direct_prg[1] = value;

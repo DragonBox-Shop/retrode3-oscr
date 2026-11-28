@@ -23,5 +23,10 @@
     "reason": "Mapper 47 CHR outer latch uses CPU data bit 0, same physical register as PRG; pinned e5a0832 used an address offset instead. See mapper 47 payload regression.",
     "before": "write_prg_byte(0x6800 + ((i & 0x180) >> 7), 0);",
     "after": "write_prg_byte(0x6000, (i & 0x80) >> 7);"
+  },
+  {
+    "reason": "Linux has an explicit NES2 submapper for mapper 23; the ROM date heuristic can select the wrong physical register and the firmware UI callback is unsupported. Keep the upstream bank loop with logical B001; HAL maps it to B004 for VRC4e. Mapper 272 keeps B001 as upstream.",
+    "before": "        if ((read_prg_byte(0x9FF6) == 0x30) && !(NES_MAPPER == 272))\n        {\n          OSCR::UI::printLineSync(F(\"VRC4e detected!\"));\n\n          m23reg = 0xB004;\n        }",
+    "after": "        // Linux HAL resolves the physical high CHR register from the approved submapper.\n        // Mapper 272 uses B001 unchanged."
   }
 ]
