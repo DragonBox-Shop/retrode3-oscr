@@ -1,5 +1,36 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## FDS-Konvertierungen und CPU-ROM-Fenster (2026-11-28)
+
+- Vier weitere Mapper-IDs: 42, 50, 120, 125; 118 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- Kernel develop 8d8abdf: schneller NES_PRG-Pfad muss /ROMSEL
+  bei CPU-Adressen unter 8000 high halten. Vorher wurde es
+  bedingungslos low gesetzt. Legacy-Pfad und obere PRG-Fenster
+  unveraendert. Elektrische Messung offen.
+- 42: 128 KiB PRG / 0 oder 128 KiB CHR, Submapper 0. Erst 12
+  8-KiB-Baenke bei 6000, dann festes 32-KiB-Fenster bei 8000.
+  CHR-Patch korrigiert 4-KiB- auf 8-KiB-Baenke (Mesen2);
+  Submapper 2 (160 KiB PRG) bleibt gesperrt.
+- 50: 128 KiB PRG / CHR-RAM. Patch korrigiert 4122 (IRQ) zu
+  4022 (Bankregister) und relative Dump-Offets auf 4000-6000,
+  also CPU C000-DFFF. Original-Bitpermutation unveraendert.
+- 120: 96 KiB PRG / CHR-RAM, genaue Geometrie; 8 x 8 KiB
+  bei 6000 und 32 KiB fest bei 8000. 125 (LH32): 128 KiB PRG,
+  ausschliesslich Banklatch 6000, volatile RAM bei C000 nicht
+  dumpen oder beschreiben. NES2-Header 8 KiB PRG/CHR-RAM.
+- 43: Upstream-Bankfolge wiederholt physische 8-KiB-Baenke und
+  liest dasselbe 5000-Fenster mehrfach; 142: Mesen2 weist
+  6000 ohne ROM-Enable dem WorkRAM zu. Beide weiter gesperrt.
+- Referenzen: gepinntes OSCR NES.cpp, Mesen2
+  Unlicensed/Mapper42.h, Mapper43.h, Mapper50.h, Mapper120.h,
+  Whirlwind/Lh32.h, Kaiser/Kaiser202.h.
+- 5 neue Mock-Konfigurationen. Sanni-Original und Generator
+  unveraendert; zwei kleine deterministische Patches.
+  Kompilierung, Mock-Lauf und Hardwaretest offen.
+  Kernel und NES-Paket gemeinsam aktualisieren.
+
+
 ## Sunsoft 3 / VRC1: kurzer Register-Strobe (2026-11-28)
 
 - Zwei weitere Mapper-IDs: 67 (Sunsoft 3), 75 (Konami VRC1).

@@ -28,5 +28,15 @@
     "reason": "Linux has an explicit NES2 submapper for mapper 23; the ROM date heuristic can select the wrong physical register and the firmware UI callback is unsupported. Keep the upstream bank loop with logical B001; HAL maps it to B004 for VRC4e. Mapper 272 keeps B001 as upstream.",
     "before": "        if ((read_prg_byte(0x9FF6) == 0x30) && !(NES_MAPPER == 272))\n        {\n          OSCR::UI::printLineSync(F(\"VRC4e detected!\"));\n\n          m23reg = 0xB004;\n        }",
     "after": "        // Linux HAL resolves the physical high CHR register from the approved submapper.\n        // Mapper 272 uses B001 unchanged."
+  },
+  {
+    "reason": "Mapper 50 uses $4022 (decoded $4020) to select PRG, not $4122 (IRQ). dumpBankPRG takes an offset relative to base $8000, so CPU $C000-$DFFF is offset $4000-$6000. Preserve original bank permutation and correct the two operands. Mesen2 Mapper50.h.",
+    "before": "write_prg_byte(0x4122, (i & 0x08) | ((i & 0x03) << 1) | ((i & 0x04) >> 2));\n          dumpBankPRG(0xC000, 0xE000, base);",
+    "after": "write_prg_byte(0x4022, (i & 0x08) | ((i & 0x03) << 1) | ((i & 0x04) >> 2));\n          dumpBankPRG(0x4000, 0x6000, base);"
+  },
+  {
+    "reason": "Mapper 42 has an 8 KiB CHR bank and four bank bits on $8000 (Mesen2 Mapper42.h). The pinned 4 KiB loop repeats the lower half of ROM banks. Correct the stride and count; 128 KiB profile only.",
+    "before": "    case 42:\n      banks = OSCR::Util::power<2>(NES_CHR);\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000, i & 0x0F);\n        dumpBankCHR(0x0, 0x1000);\n      }",
+    "after": "    case 42:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000, i & 0x0F);\n        dumpBankCHR(0x0, 0x2000);\n      }"
   }
 ]

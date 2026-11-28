@@ -25,7 +25,7 @@ bool family_address(unsigned m)
 bool family_low(unsigned m)
 {
     return m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
-           m == 80 || m == 82 || m == 111 || m == 113 || m == 140 ||
+           m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 207 || m == 240;
 }
 unsigned nsf_banks[8] = {0, 0, 0, 0, 0, 0, 0, 255};
@@ -83,7 +83,7 @@ bool family_mmc3(unsigned m)
 bool family_direct(unsigned m)
 {
     switch (m) {
-    case 18: case 22: case 24: case 26: case 32: case 33: case 48:
+    case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
     case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
@@ -302,6 +302,18 @@ void init()
 }
 unsigned char mapped_prg(unsigned address)
 {
+    if (mapper == 42 || mapper == 120 || mapper == 125) {
+        if (address >= 0x6000u && address < 0x8000u)
+            return rom_prg[(direct_prg[0] * 8192u + (address & 0x1fffu)) % prg_size];
+        if (mapper == 125 && address >= 0xc000u && address < 0xe000u)
+            return 0u; // actual volatile RAM, never a ROM bank
+        return rom_prg[(prg_size - 32768u + (address & 0x7fffu)) % prg_size];
+    }
+    if (mapper == 50) {
+        unsigned bank = address < 0xa000u ? 8u :
+            address < 0xc000u ? 9u : address < 0xe000u ? direct_prg[0] : 11u;
+        return rom_prg[bank * 8192u + (address & 0x1fffu)];
+    }
     unsigned offset = address - 0x8000u;
     if (mapper == 45u) {
         unsigned window = offset >> 13;
@@ -417,6 +429,7 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 42) return rom_chr[(cn_bank * 8192u + address) % chr_size];
     if (mapper == 67)
         return rom_chr[(direct_chr[0] * 2048u + (address & 0x7ffu)) % chr_size];
     if (mapper == 75)
@@ -533,8 +546,11 @@ extern "C" int nes_read(std::uint16_t address, void *buf,
             if (size != 512u || cyclic_writes != 4u) return -1;
             cyclic_writes = 0;
         }
-        if (address < 0x8000u ||
-            static_cast<unsigned>(address) + size > 0x10000u) return -1;
+        if (address < 0x8000u &&
+            !((mapper == 42 || mapper == 120 || mapper == 125) &&
+              address >= 0x6000u && static_cast<unsigned>(address) + size <= 0x8000u))
+            return -1;
+        if (static_cast<unsigned>(address) + size > 0x10000u) return -1;
         for (unsigned n = 0; n < size; ++n)
             static_cast<unsigned char *>(buf)[n] =
                 mapped_prg(static_cast<unsigned>(address) + n);
@@ -808,6 +824,18 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 50:
+            if (address != 0x4022u || value >= 16u) return -1;
+            direct_prg[0] = (value & 8u) | ((value & 1u) << 2) | ((value & 6u) >> 1);
+            break;
+        case 120:
+            if (address != 0x41ffu || value >= 8u) return -1;
+            direct_prg[0] = value;
+            break;
+        case 125:
+            if (address != 0x6000u || value >= 16u) return -1;
+            direct_prg[0] = value;
+            break;
         case 31:
             if (address < 0x5ff8u || address > 0x5fffu) return -1;
             nsf_banks[address & 7u] = value;
@@ -985,6 +1013,11 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
                 direct_chr[0] = (direct_chr[0] & 240u) | value;
             else if (address == (vrc23_submapper == 2u ? 0xb004u : 0xb001u) && value < 8u)
                 direct_chr[0] = (direct_chr[0] & 15u) | (value << 4);
+            else return -1;
+            break;
+        case 42:
+            if (address == 0xe000u && value < 12u) direct_prg[0] = value;
+            else if (address == 0x8000u && value < 16u) cn_bank = value;
             else return -1;
             break;
         case 67:

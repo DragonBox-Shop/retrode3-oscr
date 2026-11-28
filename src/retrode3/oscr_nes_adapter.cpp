@@ -480,7 +480,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
         (mirroring == 1 ? 1u : 0u) | (battery ? 2u : 0u) |
         (mirroring == 2 ? 8u : 0u));
     header[7] = static_cast<unsigned char>(mapper & 0xf0u);
-    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u) {
+    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u) {
         // NES 2.0 is mandatory for mapper numbers above 255 even
         // when submapper is zero. Preserve all twelve mapper bits.
         if (submapper > 15u || mapper > 4095u)
@@ -493,6 +493,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     if (mapper == 268u) header[11] = 0x0cu;
     if (mapper == 119u) header[11] = 7u; // TQROM includes 8 KiB CHR-RAM.
     if (mapper == 56u) header[10] = 7u; // KS7022C: 8 KiB volatile PRG RAM.
+    if (mapper == 125u) { header[10] = 7u; header[11] = 7u; } // LH32 volatile RAM
     if (mapper == 77u) {
         header[11] = 7u; // 8 KiB external PPU RAM on Napoleon Senki.
         header[6] |= 8u; // four-screen arrangement

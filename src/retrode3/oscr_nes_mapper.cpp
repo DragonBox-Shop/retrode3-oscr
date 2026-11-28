@@ -229,6 +229,10 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {207, "Taito X1-005 (CHR mirroring)", "x1005", RegisterFamily::LowLatch, 256, 256, 128, 128},
         {67, "Sunsoft 3", "sunsoft3", RegisterFamily::Direct, 128, 128, 128, 128},
         {75, "Konami VRC1", "vrc1", RegisterFamily::Direct, 128, 128, 128, 128},
+        {42, "FDS conversion / Mapper 42", "fds42", RegisterFamily::Direct, 128, 128, 0, 128},
+        {50, "761214 FDS conversion", "fds50", RegisterFamily::LowLatch, 128, 128, 0, 0},
+        {120, "Tobidase Daisakusen conversion", "fds120", RegisterFamily::LowLatch, 96, 96, 0, 0},
+        {125, "LH32 / Monty conversion", "lh32", RegisterFamily::LowLatch, 128, 128, 0, 0},
         {56, "Kaiser KS202 / KS7022C", "kaiser202", RegisterFamily::Direct, 256, 256, 128, 128},
         {201, "Novel Diamond multicart", "multicart201", RegisterFamily::AddressLatch, 32, 128, 8, 64},
         {214, "NROM-128 multicart", "multicart214", RegisterFamily::AddressLatch, 16, 64, 8, 32},
@@ -271,12 +275,16 @@ unsigned family_submapper_mask(unsigned mapper)
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
     static const GeometryPair ntdec[] = {{3072, 0}};
+    static const GeometryPair fds42[] = {{128, 0}, {128, 128}};
+    static const GeometryPair fds120[] = {{96, 0}};
     static const GeometryPair et113[] = {{640, 0}};
     static const GeometryPair et4310[] = {{256, 128}, {512, 256}, {1024, 512}, {2048, 1024}};
     static const GeometryPair active[] = {{256, 128}, {1536, 512}};
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 42: count = sizeof(fds42) / sizeof(fds42[0]); return fds42;
+    case 120: count = sizeof(fds120) / sizeof(fds120[0]); return fds120;
     case 45: count = sizeof(cyclic45) / sizeof(cyclic45[0]); return cyclic45;
     case 63: count = sizeof(ntdec) / sizeof(ntdec[0]); return ntdec;
     case 225: case 255: count = sizeof(et4310) / sizeof(et4310[0]); return et4310;
@@ -409,6 +417,7 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {42, 0xe000, 0, 11}, {42, 0x8000, 0, 15},
         {67, 0x8800, 0, 63},
         {75, 0x8000, 0, 15}, {75, 0x9000, 0, 0}, {75, 0x9000, 2, 2},
         {23, 0x8000, 0, 15}, {23, 0x9002, 0, 0}, {23, 0x9008, 0, 0},
@@ -627,6 +636,17 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
 {
     bool allowed = false;
     switch (c.mapper) {
+    case 50:
+        allowed = !c.chr_phase && address == 0x4022u && data < 16u;
+        break;
+    case 120:
+        allowed = !c.chr_phase && address == 0x41ffu && data < 8u;
+        break;
+    case 125:
+        // LH32 decodes $6000 as a bank latch, not writable PRG RAM.
+        // Its volatile RAM is at $C000; do not address it for writes.
+        allowed = !c.chr_phase && address == 0x6000u && data < 16u;
+        break;
     case 31:
         allowed = !c.chr_phase && address >= 0x5ff8u &&
                   address <= 0x5fffu && data < c.prg_kib / 4u;
@@ -860,6 +880,8 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 break;
             case RegisterFamily::Direct:
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
+                if (c.mapper == 42u && address != (c.chr_phase ? 0x8000u : 0xe000u))
+                    unsupported();
                 if (c.mapper == 67u && !c.chr_phase) unsupported();
                 if (c.mapper == 75u &&
                     address != (c.chr_phase ? 0x9000u : 0x8000u)) unsupported();
