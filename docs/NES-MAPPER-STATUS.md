@@ -1,5 +1,24 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Kaiser KS-122 und C&E G0151-1 (2026-11-28)
+
+- Mapper 175 und 246: 183 von 195 Upstream-PRG-Switch-Faellen (93,85 Prozent).
+- 175: 256/128 KiB PRG/CHR, Submapper 0, ohne Batterie. A000 D0-D3
+  waehlt PRG/CHR, gezielter FFFC-Read uebernimmt PRG-Bank.
+  Kein Mirroring-Write. FCEUmm 175.c; echte Latch-/Bus-Timing-
+  Pruefung am Modul bleibt offen.
+- 246: 512/512 KiB, Submapper 0 mit 2 KiB NVRAM laut Katalog.
+  Nur 6000 und 6004-6007; SRAM 6800-6FFF bleibt unberuehrt.
+  PRG ausschliesslich im ersten 8-KiB-Fenster, da GAL im oberen
+  Fenster PRG A17 bei Vektoradressen erzwingt. CHR-Bankzahl korrigiert.
+  Quellen: Mesen2 Mapper246.h, FCEUmm 246.c, Platinen-/GAL-Analyse
+  https://forums.nesdev.org/viewtopic.php?start=60&t=13969 .
+- Zwei Mock-Profile mit Payload, Registertrace und Batteriesperren.
+  Alle 25 Generatorpatch-Anker sequenziell am gepinnten Source geprueft.
+  Build, Mock-Lauf und Hardwaretests noch offen; keine Aenderung an
+  Upstream, Generator, Kernel oder master.
+
+
 ## SMD133: interne Upstream-Faelle 997-999 (2026-11-28)
 
 - Interne Faelle 997/998/999 fuer Mapper 268.6-11.

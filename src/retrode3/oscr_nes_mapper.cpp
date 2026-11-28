@@ -176,6 +176,8 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {5, "MMC5", "mmc5", RegisterFamily::Mmc5, 128, 512, 128, 512},
         {16, "Bandai FCG / LZ93D50", "bandai-fcg", RegisterFamily::Bandai, 128, 256, 128, 256},
         {19, "Namco 163", "namco163", RegisterFamily::Namco, 128, 256, 128, 256},
+        {175, "Kaiser KS-122", "kaiser175", RegisterFamily::Direct, 256, 256, 128, 128},
+        {246, "C&E G0151-1 (ROM only)", "ce246", RegisterFamily::LowLatch, 512, 512, 512, 512},
         {27, "VRC4 derivative", "mapper27", RegisterFamily::Direct, 32, 32, 8, 8},
         {90, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {148, "Sachen SA-008-A / Tengen", "sachen-latch", RegisterFamily::Latch, 32, 32, 16, 64},
@@ -506,6 +508,7 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {175, 0xa000, 0, 15},
         {168, 0x8000, 0, 192},
         {185, 0x8000, 0, 0}, {399, 0xe001, 0, 7},
         {104, 0x8000, 0, 4}, {104, 0xc000, 0, 15},
@@ -863,6 +866,18 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 // of WRAM. Only the exact original ROM-bank ports are accepted.
 static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
+    // G0151-1: the GAL decodes bank registers separately from SRAM at $6800-$6FFF.
+    // Read PRG only via the first 8 KiB window to avoid the vector address override.
+    if (c.mapper == 246u) {
+        if (c.chr_phase ? (address < 0x6004u || address > 0x6007u ||
+                           data >= c.chr_kib / 2u) :
+                          (address != 0x6000u || data >= c.prg_kib / 8u))
+            unsupported();
+        cpu_mapper_register(CpuRegisterSpace::WramOverlay,
+                            static_cast<uint16_t>(address), static_cast<uint8_t>(data));
+        c.cache_valid = false;
+        return;
+    }
     // TXC 36 copies its internal accumulator on any PRG write.
     // The pinned routine includes a redundant initial strobe and
     // enables increment mode after copying; neither changes the
@@ -1672,6 +1687,12 @@ void generated_write(unsigned address, unsigned data, bool serial)
 uint8_t generated_read(unsigned address)
 {
     GeneratedContext &c = context();
+    // Kaiser 175 latches the new PRG bank on a vector read. Do not use
+    // the 512-byte conflict-scan cache for this intentional bus event.
+    if (c.mapper == 175u) {
+        if (c.chr_phase || address != 0xfffcu) unsupported();
+        return ReadBus().nes_byte(static_cast<uint16_t>(address), NesSpace::Prg);
+    }
     if ((c.mapper != 2 && c.mapper != 3 && c.mapper != 66 &&
          c.mapper != 70 && c.mapper != 152 && c.mapper != 30 &&
          c.mapper != 94 && c.mapper != 148) || address > 0xffffu ||
