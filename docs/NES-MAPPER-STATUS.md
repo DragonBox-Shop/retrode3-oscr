@@ -1,5 +1,39 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Kaiser und weitere einfache Adress-Latches (2026-11-28)
+
+- 4 weitere Mapper-IDs: 56 (KS202/KS7022C), 201 (Novel Diamond),
+  214 (NROM-128 Multicart), 235 (Golden Game 100-in-1).
+  107 von 195 Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 56: nur 256/128 KiB ROM ohne Batterie. E000=1 waehlt PRG-
+  Fenster 8000, F000 setzt Low-Nibble und PAL-A17, FC00 waehlt
+  1-KiB-CHR-Bank; dabei kann auch das PRG-Low-Nibble wechseln.
+  Keine IRQ- oder WRAM-Steuerregister. Manueller NES2-Header
+  mit 8 KiB volatilem PRG-RAM. Originalbankfolge unveraendert.
+- 201/214: AddressLatch mit exakten Upstream-Adressen und
+  konfliktfreiem ROM-Datenbyte; Grenzen entsprechend Mesen2
+  (201: 2 PRG-Bits/3 CHR-Bits; 214: 2 PRG-/2 CHR-Bits).
+  Nur Submapper 0 ohne Batterie. Keine bekannten Eintraege
+  im extra-banked-Katalog, manuelle Auswahl moeglich.
+- 235: vorerst nur 1024 KiB PRG / CHR-RAM, A8/A9 = 0.
+  Mesen2 und NESdev dokumentieren bei der 2-MiB-Variante Chip 0
+  und 2; Sanni spricht 0 und 1 an. Groessere Varianten bis zum
+  Chipselect-Review nicht freigegeben.
+- 50: Sanni 4122 ist laut Mesen2 IRQ-Register, Bankregister
+  dekodiert 4020. Zusaetzlich CPU-Lesefenster/ROM-Geometrie
+  pruefen; noch kein Patch und keine Freigabe.
+- 122: historische Sunsoft-184-Zuordnung, aber Katalog nennt
+  J.Y.-Board. Platinenidentitaet vor Freigabe klaeren.
+- Quellen: gepinntes OSCR NES.cpp, Mesen2
+  Core/NES/Mappers/Kaiser/Kaiser202.h,
+  Unlicensed/NovelDiamond.h, Mapper214.h, Bmc235.h, Mapper50.h;
+  https://forums.nesdev.org/viewtopic.php?t=19314 ,
+  https://www.nesdev.org/wiki/INES_Mapper_235 .
+- 6 neue Mock-Konfigurationen. Sanni-Original, Generator und
+  Patchliste unveraendert. Kein Kernel-Edit. Build, Mock-Lauf
+  und elektrische/physische Tests noch offen.
+
+
 ## Diskrete Multicarts und Napoleon Senki (2026-11-28)
 
 - 5 weitere Mapper-IDs: 15, 77, 225, 242, 255. Insgesamt

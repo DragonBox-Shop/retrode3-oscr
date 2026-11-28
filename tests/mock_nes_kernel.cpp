@@ -20,7 +20,7 @@ bool family_pulse(unsigned m)
 unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
-    return m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 202 || m == 212 || m == 225 || m == 229 || m == 242 || m == 255;
+    return m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 214 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255;
 }
 bool family_low(unsigned m)
 {
@@ -85,7 +85,7 @@ bool family_direct(unsigned m)
     case 18: case 22: case 24: case 26: case 32: case 33: case 48:
     case 65: case 68: case 112: case 117:
     case 21: case 25: case 85: case 210:
-    case 27: case 90: case 177: case 209: case 211: return true;
+    case 27: case 56: case 90: case 177: case 209: case 211: return true;
     default: return false;
     }
 }
@@ -101,6 +101,7 @@ bool family_new(unsigned m)
            m == 5 || m == 16 || m == 19 || m == 155 || m == 157 || m == 228;
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
+unsigned kaiser_selected = 0xffu;
 unsigned action53_select = 0xffu;
 unsigned bandai_submapper = 4u, mmc5_prg_mode = 3u, mmc5_chr_mode = 0u;
 unsigned mmc5_chr_upper = 0u;
@@ -314,7 +315,7 @@ unsigned char mapped_prg(unsigned address)
     if (family_address(mapper)) {
         if (mapper == 229 && ux_bank == 0u)
             return rom_prg[offset];
-        if (mapper == 58)
+        if (mapper == 58 || mapper == 201 || mapper == 235)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
         return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
     }
@@ -723,6 +724,18 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             if (!(address & 0x10u)) return -1;
             ux_bank = ((address & 15u) << 1) | ((address >> 5) & 1u);
             break;
+        case 201:
+            ax_bank = address & 3u;
+            cn_bank = address & 7u;
+            break;
+        case 214:
+            ux_bank = (address >> 2) & 3u;
+            cn_bank = address & 3u;
+            break;
+        case 235:
+            if (address & 0x0f00u) return -1;
+            ax_bank = address & 31u;
+            break;
         case 225: case 255:
             // A12 selects 16K/32K mode, A14 is the shared high bit.
             ux_bank = ((address >> 6) & 63u) | ((address >> 8) & 64u);
@@ -880,6 +893,16 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             else if (address == 0xa001u && value < 16u)
                 direct_chr[0] = (direct_chr[0] & 15u) | (value << 4);
             else return -1;
+            break;
+        case 56:
+            if (address == 0xe000u && value == 1u) kaiser_selected = value;
+            else if (address == 0xf000u && kaiser_selected == 1u && value < 32u)
+                direct_prg[0] = (value & 15u) | (value & 16u);
+            else if (address == 0xfc00u && value < 128u) {
+                direct_chr[0] = value;
+                if (kaiser_selected == 1u)
+                    direct_prg[0] = (direct_prg[0] & 16u) | (value & 15u);
+            } else return -1;
             break;
         case 177:
             if (address != 0x8000u || value >= 32u) return -1;

@@ -222,6 +222,10 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {225, "ET-4310 / K-1010", "multicart225", RegisterFamily::AddressLatch, 256, 2048, 128, 1024},
         {242, "ET-113 dual ROM", "multicart242", RegisterFamily::AddressLatch, 640, 640, 0, 0},
         {255, "110-in-1", "multicart225", RegisterFamily::AddressLatch, 256, 2048, 128, 1024},
+        {56, "Kaiser KS202 / KS7022C", "kaiser202", RegisterFamily::Direct, 256, 256, 128, 128},
+        {201, "Novel Diamond multicart", "multicart201", RegisterFamily::AddressLatch, 32, 128, 8, 64},
+        {214, "NROM-128 multicart", "multicart214", RegisterFamily::AddressLatch, 16, 64, 8, 32},
+        {235, "Golden Game 100-in-1", "goldengame235", RegisterFamily::AddressLatch, 1024, 1024, 0, 0},
         {57, "M2 multicart 57", "pulse57", RegisterFamily::PulseM2, 128, 128, 128, 128},
         {59, "Address strobe multicart", "strobe59", RegisterFamily::PulseM2, 128, 128, 64, 64},
         {226, "Super 42/76-in-1", "pulse226", RegisterFamily::PulseM2, 512, 2048, 0, 0},
@@ -397,6 +401,7 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {56, 0xe000, 1, 1}, {56, 0xf000, 0, 31}, {56, 0xfc00, 0, 127},
         {177, 0x8000, 0, 31},
         {27, 0xa000, 0, 3}, {27, 0xb000, 0, 7}, {27, 0xb001, 0, 0},
         {18, 0x8000, 0, 15}, {18, 0x8001, 0, 15},
@@ -558,6 +563,20 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
         else
             allowed = data < c.prg_kib / 16u &&
                 address == (0x9000u + ((data & 0x40u) << 8) + ((data & 0x3fu) << 6));
+        break;
+    case 201:
+        allowed = address >= 0x8000u &&
+                  address - 0x8000u < (c.chr_phase ? c.chr_kib / 8u : c.prg_kib / 32u);
+        break;
+    case 214:
+        allowed = address >= 0x8000u &&
+            (c.chr_phase ? address - 0x8000u < c.chr_kib / 8u :
+             !(address & 3u) && ((address - 0x8000u) >> 2) < c.prg_kib / 16u);
+        break;
+    case 235:
+        // Only single-chip 1 MiB version: A8/A9 remain zero.
+        // Multi-chip versions need separate chip-select verification.
+        allowed = !c.chr_phase && address >= 0x8000u && address <= 0x801fu;
         break;
     case 242:
         // 512-KiB main chip, then 128-KiB replacement chip.
@@ -796,6 +815,17 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 break;
             case RegisterFamily::Direct:
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
+                if (c.mapper == 56u) {
+                    // KS202 select=1 targets CPU $8000-$9FFF; F000 also
+                    // clocks the PAL's PRG-A17 bit. FC00 selects 1 KiB
+                    // CHR ROM and also clocks the KS202 low PRG nibble.
+                    // Never touch IRQ, RAM-select or other registers.
+                    if (c.chr_phase ? address != 0xfc00u : address == 0xfc00u)
+                        unsupported();
+                    if (address == 0xe000u) c.register_select = data;
+                    if (address == 0xf000u && c.register_select != 1u)
+                        unsupported();
+                }
                 if (c.mapper == 112u) {
                     if (address == 0x8000u) c.register_select = data;
                     else if (c.register_select == 0xffu ||
