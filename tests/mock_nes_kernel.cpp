@@ -149,7 +149,7 @@ bool family_new(unsigned m)
 {
     return family_pulse(m) || family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
            family_direct(m) || family_latch(m) || m == 28 ||
-           m == 5 || m == 16 || m == 19 || m == 532 || m == 155 || m == 153 || m == 159 || m == 157 || m == 228 || m == 62 || m == 519;
+           m == 5 || m == 16 || m == 19 || m == 532 || m == 105 || m == 155 || m == 153 || m == 159 || m == 157 || m == 228 || m == 62 || m == 519;
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
 unsigned kaiser_selected = 0xffu;
@@ -167,6 +167,7 @@ unsigned smd_seen = 0;
 // MMC1 serial registers and 8-KiB CHR banks, mock-only.
 unsigned mmc1_shift = 0, mmc1_bits = 0, mmc1_bank = 0;
 unsigned mmc1_chr = 0, mmc1_ctrl = 0x0cu;
+unsigned nwc_init = 0u;
 std::vector<unsigned char> rom_prg, rom_chr;
 bool initialized = false;
 unsigned char pattern_prg(unsigned i)
@@ -513,6 +514,18 @@ unsigned char mapped_prg(unsigned address)
         return rom_prg[((aorom470_outer * 8u + ax_bank) * 32768u + offset) % prg_size];
     if (family_low(mapper))
         return rom_prg[(ax_bank * 32768u + offset) % prg_size];
+    if (mapper == 105) {
+        unsigned bank = (address >> 14) & 1u;
+        if (nwc_init == 2u) {
+            if (!(mmc1_chr & 8u)) bank |= mmc1_chr & 6u;
+            else if ((mmc1_ctrl & 12u) == 12u)
+                bank = address < 0xc000u ? 8u | (mmc1_bank & 7u) : 15u;
+            else if ((mmc1_ctrl & 12u) == 8u)
+                bank = address < 0xc000u ? 8u : 8u | (mmc1_bank & 7u);
+            else bank |= 8u | (mmc1_bank & 6u);
+        }
+        return rom_prg[(bank * 16384u + (address & 0x3fffu)) % prg_size];
+    }
     if (mapper == 1 || mapper == 155) {
         unsigned bank = address < 0xc000u ? mmc1_bank : prg_size / 16384u - 1u;
         if (prg_size == 512u * 1024u) {
@@ -1401,15 +1414,21 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     if ((mapper == 2 || mapper == 3 || mapper == 7 || mapper == 11 || mapper == 66 || mapper == 71 || family_latch(mapper)) && mapped_prg(address) != value)
         return -1;
     record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
-    if (mapper == 1 || mapper == 155) {
+    if (mapper == 1 || mapper == 155 || mapper == 105) {
+        if (mapper == 105 && (address != 0x8000u && address != 0xa000u && address != 0xe000u)) return -1;
         if (value & 0x80u) {
             mmc1_shift = mmc1_bits = 0;
         } else {
             mmc1_shift |= (value & 1u) << mmc1_bits;
             if (++mmc1_bits == 5u) {
                 if (address >= 0xe000u) mmc1_bank = mmc1_shift & 15u;
-                else if (address >= 0xa000u && address < 0xc000u)
+                else if (address >= 0xa000u && address < 0xc000u) {
                     mmc1_chr = mmc1_shift & 31u;
+                    if (mapper == 105) {
+                        if (nwc_init == 0u && !(mmc1_chr & 16u)) nwc_init = 1u;
+                        else if (nwc_init == 1u && (mmc1_chr & 16u)) nwc_init = 2u;
+                    }
+                }
                 else if (address == 0x8000u)
                     mmc1_ctrl = mmc1_shift & 31u;
                 else return -1;

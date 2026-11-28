@@ -499,7 +499,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
         (mirroring == 1 ? 1u : 0u) | (battery ? 2u : 0u) |
         (mirroring == 2 ? 8u : 0u));
     header[7] = static_cast<unsigned char>(mapper & 0xf0u);
-    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u || mapper == 55u || mapper == 153u || mapper == 159u || mapper == 35u || mapper == 168u || mapper == 245u || mapper == 246u || mapper == 224u) {
+    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u || mapper == 55u || mapper == 153u || mapper == 159u || mapper == 35u || mapper == 168u || mapper == 245u || mapper == 246u || mapper == 224u || mapper == 105u) {
         // NES 2.0 is mandatory for mapper numbers above 255 even
         // when submapper is zero. Preserve all twelve mapper bits.
         if (submapper > 15u || mapper > 4095u)
@@ -519,6 +519,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     if (mapper == 168u) { header[11] = 0x99u; header[6] |= 1u; } // factory 32K + 32K NVRAM
     if (mapper == 245u) { header[10] = 0x70u; header[11] = 7u; }
     if (mapper == 224u) { header[10] = 0x70u; if (!chr) header[11] = 7u; }
+    if (mapper == 105u) { header[10] = 7u; header[11] = 7u; } // volatile 8 KiB PRG/CHR RAM
     if (mapper == 246u) header[10] = 0x50u; // 2 KiB battery-backed PRG-RAM.
     if (mapper == 55u) header[10] = 5u; // 2 KiB volatile PRG-RAM.
     if (mapper == 380u || mapper == 396u) header[11] = 7u; // 8 KiB CHR-RAM.

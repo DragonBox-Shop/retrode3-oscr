@@ -1,5 +1,27 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Nintendo NES-EVENT (105), NWC 1990 (2026-11-28)
+
+- 187 von 195 Upstream-PRG-Switch-Faellen (95,90 Prozent).
+- 105: ausschliesslich Submapper 0, 256 KiB PRG, kein CHR-ROM,
+  8 KiB fluechtiges PRG-RAM und 8 KiB CHR-RAM; keine Batterie.
+  Originale zwei 128-KiB-Chips, erster in 32-KiB-, zweiter in
+  16-KiB-Baenken. Vor Unlock Shiftregister resetten; A000 Bit 4
+  nach Unlock gesetzt lassen (Timer reset), E000 Bit 4 setzen
+  (WRAM disable). Kein Zugriff auf RAM-Fenster. Referenzen:
+  https://www.nesdev.org/wiki/NES-EVENT und Mesen2 MMC1_105.h.
+- Mock mit eigener Unlock-/Chip-/Bankdekodierung, exaktem
+  seriellen Registertrace, Payload, Header, Batterie-Sperre.
+  Alle 28 Patch-Anker am gepinnten Source sequenziell geprueft.
+  Build, Mock-Lauf und Hardwaretests offen.
+- 29 bleibt vorerst gesperrt: RET-CUFROM nutzt EXP0 als
+  Auswahl zwischen Flash-WE und Banklatch. EXP0 high muss
+  an der Retrode3 belegt/garantiert sein, bevor irgendein
+  Registerwrite erlaubt wird. PRG-Bank liegt auf D2-D4,
+  nicht D0-D2 wie der gemeinsame Upstream-Fall annimmt.
+- Upstream, Generator, Kernel und master unveraendert.
+
+
 ## Mindkids KT-008 (224) ROM-only (2026-11-28)
 
 - 186 von 195 Upstream-PRG-Switch-Faellen (95,38 Prozent).

@@ -226,6 +226,7 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {45, "GA23C MMC3 multicart", "mmc3-cyclic", RegisterFamily::CyclicMmc3, 256, 1024, 0, 1024},
         {87, "Jaleco J87", "j87", RegisterFamily::LowLatch, 16, 32, 16, 32},
         {155, "MMC1A", "mmc1a", RegisterFamily::Mmc1, 128, 128, 128, 128},
+        {105, "Nintendo NES-EVENT (NWC 1990)", "nwc105", RegisterFamily::Mmc1, 256, 256, 0, 0},
         {184, "Sunsoft-1", "sunsoft1", RegisterFamily::LowLatch, 32, 32, 16, 32},
         {79, "NINA-03 / NINA-06", "nina03", RegisterFamily::LowLatch, 32, 64, 16, 64},
         {113, "HES NTD-8", "nina-extended", RegisterFamily::LowLatch, 64, 256, 64, 128},
@@ -1250,7 +1251,17 @@ void generated_write(unsigned address, unsigned data, bool serial)
         c.cache_valid = false;
         return;
     }
-    if (c.mapper == 1 || c.mapper == 155) {
+    if (c.mapper == 105u) {
+        // Only the reviewed non-battery NES-EVENT layout. The generated
+        // sequence resets the shift latch, unlocks chip selection, then
+        // keeps the tournament timer reset while reading both ROMs.
+        if (c.chr_phase || data > 0x80u ||
+            (address != 0x8000u && address != 0xa000u && address != 0xe000u) ||
+            serial != (address == 0xe000u) ||
+            (data >= 0x80u && address != 0x8000u)) unsupported();
+        mmc1_register(static_cast<uint16_t>(address),
+                      static_cast<uint8_t>(data == 0x80u ? 0x80u : data & 1u));
+    } else if (c.mapper == 1 || c.mapper == 155) {
         // Original MMC1 serial helper passes the shifted byte; the NES
         // serial input consumes bit 0. Keep the existing no-SRAM pulse mode.
         if (serial && address != 0xe000u) unsupported();
