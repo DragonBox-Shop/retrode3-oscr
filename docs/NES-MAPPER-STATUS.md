@@ -1,5 +1,27 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Explizite M2-Pulsfolgen (2026-11-28)
+
+- 7 weitere Mapper-IDs: 57/59/226/237/289/314/332, Submapper 0,
+  begrenzte ROM-Geometrien ohne Batterie. 87 von 195 Upstream-PRG-IDs.
+- Kernel develop b602132 (mit 63f6398): neue Busmodi 17 (PRG
+  Pulse-Read/Write), 18 (CHR Pulse-Read), 19 (Address-Strobe).
+  Acht M2-Pulse je Byte, zweimal acht je Registerwrite; nominell
+  250 ns Halbperiode plus MMIO-Latenz. Vorbereitung/Nachlauf
+  im Kernel, IRQ-Fenster pro Byte/Write statt ganzem 512-Byte-Block.
+  Nur qualifizierter nativer X1600-NES-Slot, kein Legacy-Fallback.
+- HAL erhaelt originalen Bankselect vor jedem 512-Byte-Block.
+  Mapper 59: Adresse unveraendert, passendes ROM-Datenbyte statt
+  undefiniertem AVR-Portwert; kein expliziter M2-Puls im Strobe.
+  314 zunaechst nur 1024 KiB PRG / CHR-RAM; 332 genaue Paare.
+- Kein Upstream-/Generator-/Patchlisten-Edit. Mock prueft Payload,
+  Busmodi und Registerwiederholung. Build/CI und elektrische
+  Messungen offen; reale Pulsdauer und Inter-Byte-Gaps zu messen.
+- Mapper 45 bleibt gesperrt: zyklisches Outer-Register und
+  CHR_M2-Pfad muessen separat geprueft werden. 
+- Kernel und NES-Paket gemeinsam aktualisieren.
+
+
 ## Nicht-zweierpotente ROMs und kombinierte Latches (2026-11-28)
 
 - 5 weitere Mapper-IDs: 63 (NTDEC 3072 KiB PRG), 107 (Magic Dragon),

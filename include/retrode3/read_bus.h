@@ -6,7 +6,7 @@
 namespace retrode3 {
 
 // Read-only bus operations. No slot power-up or write operations are exposed.
-enum class NesSpace : int { Prg = 10, Chr = 11, ChrM2 = 12, Mmc5Sram = 13, Ram = 15, Wram = 16 };
+enum class NesSpace : int { Prg = 10, Chr = 11, ChrM2 = 12, Mmc5Sram = 13, Ram = 15, Wram = 16, PrgPulse = 17, ChrPulse = 18 };
 enum class MdReadMode : int { Rom = 0, Pulse10 = 1, Pulse1 = 2, Flash = 4 };
 enum class SnesReadMode : int { Regular = 0, HiRom = 9 };
 

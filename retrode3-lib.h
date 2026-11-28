@@ -53,6 +53,9 @@ int md_enablefram(int enable);	/* set Sonic3 FRAM mapper */
 #define NES_MODE_REG		14	// xE000/0xF000
 #define NES_MODE_RAM		15	// CPU RAM:
 #define NES_MODE_WRAM		16	// CART RAM: D0..D7
+#define NES_MODE_PRG_PULSE	17	// CPU ROM / mapper M2 pulse train
+#define NES_MODE_CHR_PULSE	18	// PPU ROM M2 pulse train, read only
+#define NES_MODE_ADDR_STROBE	19	// mapper 59 address-only write
 
 int nes_open(void);		/* select MD slot */
 int nes_close(void);		/* deselect MD slot */

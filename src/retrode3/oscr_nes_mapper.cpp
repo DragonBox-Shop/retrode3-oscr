@@ -204,6 +204,13 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {203, "35-in-1", "multicart203", RegisterFamily::Latch, 64, 64, 32, 32},
         {228, "Active Enterprises (Action 52)", "action52", RegisterFamily::CombinedLatch, 256, 1536, 128, 512},
         {229, "31-in-1", "multicart229", RegisterFamily::AddressLatch, 512, 512, 256, 256},
+        {57, "M2 multicart 57", "pulse57", RegisterFamily::PulseM2, 128, 128, 128, 128},
+        {59, "Address strobe multicart", "strobe59", RegisterFamily::PulseM2, 128, 128, 64, 64},
+        {226, "Super 42/76-in-1", "pulse226", RegisterFamily::PulseM2, 512, 2048, 0, 0},
+        {237, "M2 multicart 237", "pulse237", RegisterFamily::PulseM2, 1024, 1024, 0, 0},
+        {289, "M2 multicart 289", "pulse289", RegisterFamily::PulseM2, 512, 2048, 0, 0},
+        {314, "M2 multicart 314", "pulse314", RegisterFamily::PulseM2, 1024, 1024, 0, 0},
+        {332, "M2 multicart 332", "pulse332", RegisterFamily::PulseM2, 128, 256, 64, 128},
     };
     count = sizeof(profiles) / sizeof(profiles[0]);
     return profiles;
@@ -234,9 +241,11 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
     static const GeometryPair ntdec[] = {{3072, 0}};
     static const GeometryPair active[] = {{256, 128}, {1536, 512}};
+    static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     switch (mapper) {
     case 63: count = sizeof(ntdec) / sizeof(ntdec[0]); return ntdec;
     case 228: count = sizeof(active) / sizeof(active[0]); return active;
+    case 332: count = sizeof(pulse332) / sizeof(pulse332[0]); return pulse332;
     default: count = 0; return NULL;
     }
 }
@@ -622,6 +631,7 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 if ((address != 0xa000u && address != 0xb000u && address != 0xc000u) ||
                     data >= (address == 0xa000u ? 16u : 32u)) unsupported();
                 break;
+            case RegisterFamily::PulseM2: unsupported(); break; // separate primitive
             case RegisterFamily::CombinedLatch:
                 // 228: A11/A12 select physical PRG chip, A6-A10 select
                 // PRG page, A0-A3 and D0-D1 select CHR. Preserve both
@@ -811,6 +821,78 @@ void generated_namco_register(unsigned address, unsigned data)
     prg_register(static_cast<uint16_t>(address), static_cast<uint8_t>(data));
     c.cache_valid = false;
 }
+// All original per-block bank selection loops stay in the generated
+// upstream switches. Only the electrical bus primitives are adapted.
+void generated_pulse_write(unsigned address, unsigned data)
+{
+    GeneratedContext &c = context();
+    bool allowed = false;
+    switch (c.mapper) {
+    case 57:
+        allowed = address == 0x8800u ?
+            (c.chr_phase ? data < 8u : data < 256u && !(data & 31u)) :
+            address == 0x8000u && (data == 0x80u || (c.chr_phase && data == 0xc0u));
+        break;
+    case 226:
+        allowed = !c.chr_phase && ((address == 0x8001u && data < 2u) ||
+            (address == 0x8000u && !(data & ~0x9eu)));
+        break;
+    case 237:
+        allowed = !c.chr_phase && address == 0x8000u && data >= 0xc0u && data <= 0xdfu;
+        break;
+    case 289:
+        allowed = !c.chr_phase && ((address == 0x6000u && !data) ||
+            (address == 0x6001u && data < c.prg_kib / 16u));
+        break;
+    case 314:
+        allowed = !c.chr_phase && ((address == 0x5000u && data == 0x80u) ||
+            (address == 0x5001u && data >= 0x80u && data < 0x80u + c.prg_kib / 32u));
+        break;
+    case 332:
+        allowed = c.chr_phase ?
+            ((address == 0x6001u && data >= 0x30u && data <= 0x37u) ||
+             (address == 0x6000u && (data == 0u || data == 0x40u))) :
+            address == 0x6000u && (data & ~0x47u) == 8u;
+        // PRG mode includes bit 3, not part of the upper-bank mask.
+        if (!c.chr_phase)
+            allowed = address == 0x6000u && (data & ~0x47u) == 0x08u;
+        break;
+    default: break;
+    }
+    if (!allowed || data > 255u) unsupported();
+    uint8_t byte = static_cast<uint8_t>(data);
+    if (nes_write(static_cast<uint16_t>(address), &byte, 1, NES_MODE_PRG_PULSE) != 1)
+        throw std::runtime_error("NES M2-pulse register write failed (updated kernel required)");
+    c.cache_valid = false;
+}
+void generated_address_strobe(unsigned address)
+{
+    GeneratedContext &c = context();
+    if (c.mapper != 59u || (c.chr_phase ?
+        (address < 0x8000u || address > 0x8007u) :
+        (address < 0x8000u || address > 0x8060u || (address & 0x1fu))))
+        unsupported();
+    // Only the address is latched. Preserve matching ROM data at the
+    // exact address rather than risk a conflicting arbitrary byte.
+    uint16_t a = static_cast<uint16_t>(address);
+    uint8_t byte = ReadBus().nes_byte(a, NesSpace::Prg);
+    if (nes_write(a, &byte, 1, NES_MODE_ADDR_STROBE) != 1)
+        throw std::runtime_error("NES address strobe failed (updated kernel required)");
+    c.cache_valid = false;
+}
+void generated_pulse_block(unsigned address, bool chr)
+{
+    GeneratedContext &c = context();
+    if (chr != c.chr_phase || address > 0xffffu || (address & 511u) ||
+        (chr ? (address >= 0x2000u || (c.mapper != 57u && c.mapper != 332u)) :
+         (address < 0x8000u || address > 0xfe00u ||
+          (c.mapper != 57u && c.mapper != 226u && c.mapper != 289u && c.mapper != 332u))))
+        unsupported();
+    ReadBus().nes_block(static_cast<uint16_t>(address), OSCR::Storage::Shared::buffer,
+                        512, chr ? NesSpace::ChrPulse : NesSpace::PrgPulse);
+    OSCR::Storage::Shared::writeBuffer();
+    OSCR::UI::ProgressBar::advance(512);
+}
 void generated_unsupported() { unsupported(); }
 } }
 
@@ -826,10 +908,10 @@ void write_reg_byte(unsigned a, unsigned v) { retrode3::nesmapper::generated_wri
 std::uint8_t read_prg_byte(unsigned a) { return retrode3::nesmapper::generated_read(a); }
 std::uint8_t read_chr_byte(unsigned) { retrode3::nesmapper::generated_unsupported(); return 0; }
 void write_ram_byte(unsigned a, unsigned v) { retrode3::nesmapper::generated_namco_register(a,v); }
-void write_prg_pulsem2(unsigned, unsigned) { retrode3::nesmapper::generated_unsupported(); }
-void write_reg_m59(unsigned) { retrode3::nesmapper::generated_unsupported(); }
-void dumpPRG_pulsem2(unsigned, unsigned) { retrode3::nesmapper::generated_unsupported(); }
-void dumpCHR_pulsem2(unsigned) { retrode3::nesmapper::generated_unsupported(); }
+void write_prg_pulsem2(unsigned a, unsigned v) { retrode3::nesmapper::generated_pulse_write(a,v); }
+void write_reg_m59(unsigned a) { retrode3::nesmapper::generated_address_strobe(a); }
+void dumpPRG_pulsem2(unsigned base, unsigned a) { retrode3::nesmapper::generated_pulse_block(base+a,false); }
+void dumpCHR_pulsem2(unsigned a) { retrode3::nesmapper::generated_pulse_block(a,true); }
 void dumpCHR_M2(unsigned) { retrode3::nesmapper::generated_unsupported(); }
 void delay(unsigned) { retrode3::nesmapper::generated_unsupported(); }
 } }

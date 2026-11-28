@@ -12,6 +12,12 @@ unsigned prg_size = 16384, chr_size = 8192;
 unsigned mapper = 0, ux_bank = 0, cn_bank = 0, ax_bank = 0;
 unsigned mmc_mode = 0, mmc_prg_bank = 0, mmc_chr_bank = 0;
 unsigned family_chr[8] = {};
+bool family_pulse(unsigned m)
+{
+    return m == 57 || m == 59 || m == 226 || m == 237 ||
+           m == 289 || m == 314 || m == 332;
+}
+unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
     return m == 58 || m == 61 || m == 63 || m == 200 || m == 202 || m == 212 || m == 229;
@@ -86,7 +92,7 @@ bool family_latch(unsigned m)
 }
 bool family_new(unsigned m)
 {
-    return family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
+    return family_pulse(m) || family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
            family_direct(m) || family_latch(m) || m == 28 ||
            m == 5 || m == 16 || m == 19 || m == 157 || m == 228;
 }
@@ -284,6 +290,11 @@ void init()
 unsigned char mapped_prg(unsigned address)
 {
     unsigned offset = address - 0x8000u;
+    if (family_pulse(mapper)) {
+        if (mapper == 57 || mapper == 289 || mapper == 332)
+            return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
+        return rom_prg[(ax_bank * 32768u + offset) % prg_size];
+    }
     if (mapper == 31)
         return rom_prg[(nsf_banks[offset >> 12] * 4096u + (offset & 0xfffu)) % prg_size];
     if (mapper == 228 || mapper == 107)
@@ -376,7 +387,7 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
-    if (mapper == 228 || family_address(mapper) || family_low(mapper))
+    if (family_pulse(mapper) || mapper == 228 || family_address(mapper) || family_low(mapper))
         return rom_chr[(cn_bank * 8192u + address) % chr_size];
     if (mapper == 1)
         return rom_chr[((mmc1_chr & 0x1eu) * 4096u + address) % chr_size];
@@ -446,6 +457,21 @@ extern "C" int nes_read(std::uint16_t address, void *buf,
     init();
     if (!buf) return -1;
     record_log("RETRODE_MOCK_NES_READLOG", address, size, mode);
+    if (mode == NES_MODE_PRG_PULSE || mode == NES_MODE_CHR_PULSE) {
+        const bool chr = mode == NES_MODE_CHR_PULSE;
+        if (size != 512u || !family_pulse(mapper) ||
+            (chr ? (mapper != 57u && mapper != 332u) :
+             (mapper != 57u && mapper != 226u && mapper != 289u && mapper != 332u)))
+            return -1;
+        const unsigned needed = mapper == 332u && !chr ? 1u : 2u;
+        if (pulse_writes != needed || (chr ? address >= 0x2000u : address < 0x8000u))
+            return -1;
+        for (unsigned n = 0; n < size; ++n)
+            static_cast<unsigned char *>(buf)[n] = chr ?
+                mapped_chr(address + n) : mapped_prg(address + n);
+        pulse_writes = 0;
+        return size;
+    }
     if (mode == NES_MODE_PRG) {
         if (address < 0x8000u ||
             static_cast<unsigned>(address) + size > 0x10000u) return -1;
@@ -469,7 +495,62 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
                          std::uint16_t size, int mode)
 {
     init();
-    if (!buf || mode != NES_MODE_PRG || size != 1 ||
+    if (!buf || size != 1) return -1;
+    if (family_pulse(mapper)) {
+        const unsigned value = *static_cast<unsigned char *>(buf);
+        if (std::getenv("RETRODE_MOCK_NES_WRITE_FAIL")) return -1;
+        if (mapper == 59) {
+            if (mode != NES_MODE_ADDR_STROBE || address < 0x8000u ||
+                mapped_prg(address) != value) return -1;
+            ax_bank = (address >> 5) & 3u;
+            cn_bank = address & 7u;
+        } else {
+            if (mode != NES_MODE_PRG_PULSE) return -1;
+            switch (mapper) {
+            case 57:
+                if (address == 0x8800u) pulse_reg = value;
+                else if (address == 0x8000u) {
+                    ux_bank = pulse_reg >> 5;
+                    cn_bank = (pulse_reg & 7u) | ((value & 0x40u) >> 3);
+                } else return -1;
+                break;
+            case 226:
+                if (address == 0x8001u && value < 2u) pulse_high = value;
+                else if (address == 0x8000u)
+                    ax_bank = ((value & 31u) | ((value & 0x80u) >> 2) |
+                               (pulse_high << 6)) >> 1;
+                else return -1;
+                break;
+            case 237:
+                if (address != 0x8000u || (value & 0xc0u) != 0xc0u) return -1;
+                ax_bank = value & 31u;
+                break;
+            case 289:
+                if (address == 0x6000u && !value) {}
+                else if (address == 0x6001u) ux_bank = value;
+                else return -1;
+                break;
+            case 314:
+                if (address == 0x5000u && value == 0x80u) {}
+                else if (address == 0x5001u && (value & 0x80u)) ax_bank = value & 63u;
+                else return -1;
+                break;
+            case 332:
+                if (address == 0x6001u && (value & 0xf8u) == 0x30u)
+                    pulse_reg = value & 7u;
+                else if (address == 0x6000u) {
+                    ux_bank = (value & 7u) | ((value & 0x40u) >> 3);
+                    cn_bank = pulse_reg | ((value & 0x40u) >> 3);
+                } else return -1;
+                break;
+            default: return -1;
+            }
+        }
+        ++pulse_writes;
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
+    if (mode != NES_MODE_PRG ||
         (address < 0x8000u && mapper != 268 && mapper != 5 &&
          mapper != 16 && !family_outer(mapper) && !family_low(mapper) &&
          !(mapper == 28 && address == 0x5000u)))
