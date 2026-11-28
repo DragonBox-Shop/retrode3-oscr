@@ -105,6 +105,7 @@ struct GeneratedContext {
     unsigned prg_kib, chr_kib;
     bool chr_phase;
     bool outer_initialized;
+    unsigned cyclic_index;
 };
 GeneratedContext *active = NULL;
 struct ContextScope {
@@ -204,6 +205,10 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {203, "35-in-1", "multicart203", RegisterFamily::Latch, 64, 64, 32, 32},
         {228, "Active Enterprises (Action 52)", "action52", RegisterFamily::CombinedLatch, 256, 1536, 128, 512},
         {229, "31-in-1", "multicart229", RegisterFamily::AddressLatch, 512, 512, 256, 256},
+        {45, "GA23C MMC3 multicart", "mmc3-cyclic", RegisterFamily::CyclicMmc3, 256, 1024, 0, 1024},
+        {87, "Jaleco J87", "j87", RegisterFamily::LowLatch, 16, 32, 16, 32},
+        {155, "MMC1A", "mmc1a", RegisterFamily::Mmc1, 128, 128, 128, 128},
+        {184, "Sunsoft-1", "sunsoft1", RegisterFamily::LowLatch, 32, 32, 16, 32},
         {57, "M2 multicart 57", "pulse57", RegisterFamily::PulseM2, 128, 128, 128, 128},
         {59, "Address strobe multicart", "strobe59", RegisterFamily::PulseM2, 128, 128, 64, 64},
         {226, "Super 42/76-in-1", "pulse226", RegisterFamily::PulseM2, 512, 2048, 0, 0},
@@ -242,7 +247,9 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair ntdec[] = {{3072, 0}};
     static const GeometryPair active[] = {{256, 128}, {1536, 512}};
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
+    static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 45: count = sizeof(cyclic45) / sizeof(cyclic45[0]); return cyclic45;
     case 63: count = sizeof(ntdec) / sizeof(ntdec[0]); return ntdec;
     case 228: count = sizeof(active) / sizeof(active[0]); return active;
     case 332: count = sizeof(pulse332) / sizeof(pulse332[0]); return pulse332;
@@ -341,7 +348,7 @@ void dump(unsigned mapper, unsigned submapper, unsigned prg_kib,
                            prg_kib != 512u || chr_kib != 0u))
         throw std::runtime_error("invalid NES no-PRG-RAM board profile");
     GeneratedContext state = {mapper, submapper, false, smd_no_prg_ram, io, 0, {}, false, 0xffu,
-                              prg_kib, chr_kib, false, false};
+                              prg_kib, chr_kib, false, false, 0u};
     ContextScope scope(state);
     // Upstream 228 uses exponent 6 for 1024 KiB plus its explicit
     // third-chip loop; 63 emits exactly 192 16-KiB banks.
@@ -352,6 +359,7 @@ void dump(unsigned mapper, unsigned submapper, unsigned prg_kib,
     if (chr_kib) {
         state.chr_phase = true;
         state.outer_initialized = false;
+        state.cyclic_index = 0u;
         state.register_select = 0xffu;
         OSCR::Cores::NES::generatedReadCHR(mapper, exponent(chr_kib, 4));
     }
@@ -559,6 +567,10 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
                   (c.chr_phase ? (data & ~0x43u) == 0u :
                                  (data < 0x40u && !(data & 15u)));
         break;
+    case 87: case 184:
+        allowed = c.chr_phase && address == 0x6000u &&
+                  (c.mapper == 87u ? data < 4u : data < c.chr_kib / 4u);
+        break;
     case 140:
         allowed = address == 0x6000u &&
                   (c.chr_phase ? data < c.chr_kib / 8u :
@@ -573,18 +585,68 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     c.cache_valid = false;
 }
 
+// GA23C has four sequential registers at $6000. The documented $6001
+// reset strobe initializes the pointer and clears the lock, so repeated
+// dumps need not rely on an unknown previous mapper state. Keep Sanni's
+// original four writes per block and separate PRG/CHR bank algorithms.
+static void cyclic_mmc3_write(GeneratedContext &c, unsigned address, unsigned data)
+{
+    if (address == 0xa001u && c.chr_phase && data == 0x80u) {
+        prg_register(0xa001u, 0x80u);
+        return;
+    }
+    if (!c.outer_initialized) {
+        if (address != 0x6000u || data != 0u) unsupported();
+        cpu_mapper_register(CpuRegisterSpace::WramOverlay, 0x6001u, 0u);
+        c.outer_initialized = true;
+        c.cyclic_index = 0u;
+    }
+    if (address == 0x6000u) {
+        const unsigned n = c.cyclic_index & 3u;
+        bool valid = false;
+        switch (n) {
+        case 0: valid = data == 0u; c.register_select = 0xffu; break;
+        case 1: valid = c.chr_phase ? data == 0u : !(data & ~0xc0u); break;
+        case 2: valid = c.chr_phase ? ((data & 0x0fu) == 0x0fu && data <= 0x3fu) :
+                                      !(data & ~0xc0u); break;
+        case 3: valid = data == 0x80u; break; // never set the lock bit
+        }
+        if (!valid) unsupported();
+        cpu_mapper_register(CpuRegisterSpace::WramOverlay, 0x6000u,
+                            static_cast<uint8_t>(data));
+        ++c.cyclic_index;
+        return;
+    }
+    if (!c.cyclic_index || (c.cyclic_index & 3u)) unsupported();
+    if (address == 0x8000u) {
+        if (c.chr_phase ? data != 2u : (data != 6u && data != 7u))
+            unsupported();
+        c.register_select = data;
+    } else if (address == 0x8001u) {
+        if (c.register_select == 0xffu ||
+            data >= (c.chr_phase ? c.chr_kib : c.prg_kib / 8u))
+            unsupported();
+    } else unsupported();
+    prg_register(static_cast<uint16_t>(address), static_cast<uint8_t>(data));
+}
 void generated_write(unsigned address, unsigned data, bool serial)
 {
     GeneratedContext &c = context();
     if (address > 0xffffu) unsupported();
     const FamilyProfile *outer = family_profile(c.mapper);
+    if (outer && outer->family == RegisterFamily::CyclicMmc3) {
+        if (serial) unsupported();
+        cyclic_mmc3_write(c, address, data);
+        c.cache_valid = false;
+        return;
+    }
     if (outer && outer->family == RegisterFamily::OuterMmc3) {
         if (serial) unsupported();
         outer_mmc3_write(c, address, data);
         c.cache_valid = false;
         return;
     }
-    if (c.mapper == 1) {
+    if (c.mapper == 1 || c.mapper == 155) {
         // Original MMC1 serial helper passes the shifted byte; the NES
         // serial input consumes bit 0. Keep the existing no-SRAM pulse mode.
         if (serial && address != 0xe000u) unsupported();
@@ -631,6 +693,7 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 if ((address != 0xa000u && address != 0xb000u && address != 0xc000u) ||
                     data >= (address == 0xa000u ? 16u : 32u)) unsupported();
                 break;
+            case RegisterFamily::CyclicMmc3: case RegisterFamily::Mmc1:
             case RegisterFamily::PulseM2: unsupported(); break; // separate primitive
             case RegisterFamily::CombinedLatch:
                 // 228: A11/A12 select physical PRG chip, A6-A10 select
@@ -893,6 +956,18 @@ void generated_pulse_block(unsigned address, bool chr)
     OSCR::Storage::Shared::writeBuffer();
     OSCR::UI::ProgressBar::advance(512);
 }
+void generated_chr_m2_block(unsigned address)
+{
+    GeneratedContext &c = context();
+    if (c.mapper != 45u || !c.chr_phase ||
+        (address != 0x1000u && address != 0x1200u) ||
+        !c.cyclic_index || (c.cyclic_index & 3u) || c.register_select != 2u)
+        unsupported();
+    ReadBus().nes_block(static_cast<uint16_t>(address), OSCR::Storage::Shared::buffer,
+                        512, NesSpace::ChrM2);
+    OSCR::Storage::Shared::writeBuffer();
+    OSCR::UI::ProgressBar::advance(512);
+}
 void generated_unsupported() { unsupported(); }
 } }
 
@@ -912,7 +987,7 @@ void write_prg_pulsem2(unsigned a, unsigned v) { retrode3::nesmapper::generated_
 void write_reg_m59(unsigned a) { retrode3::nesmapper::generated_address_strobe(a); }
 void dumpPRG_pulsem2(unsigned base, unsigned a) { retrode3::nesmapper::generated_pulse_block(base+a,false); }
 void dumpCHR_pulsem2(unsigned a) { retrode3::nesmapper::generated_pulse_block(a,true); }
-void dumpCHR_M2(unsigned) { retrode3::nesmapper::generated_unsupported(); }
+void dumpCHR_M2(unsigned a) { retrode3::nesmapper::generated_chr_m2_block(a); }
 void delay(unsigned) { retrode3::nesmapper::generated_unsupported(); }
 } }
 }

@@ -1,5 +1,35 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Zyklische MMC3-Register und weitere CHR-Latches (2026-11-28)
+
+- 4 weitere Mapper-IDs: 45, 87, 155, 184. 91 von 195 Upstream-
+  PRG-Switch-IDs fuer eingeschraenkte ROM-Profile.
+- 45 GA23C: exakt 256/0, 512/512, 1024/1024 KiB PRG/CHR,
+  Submapper 0, keine Batterie. Vor der ersten vierteiligen
+  Outer-Registerfolge jeder Phase setzt die HAL per $6001 den
+  dokumentierten Registerindex und Lock zurueck. Kein Lock-Bit.
+  Upstream-Writes pro 512-Byte-Block unveraendert. CHR_M2-Modus 12
+  mit einem M2-Wechsel je Byte und direkter PPU-Datenabtastung
+  auf qualifiziertem X1600 (Kernel develop d5ffe17), sonst Legacy-
+  Fallback. Physische Timing-Qualifikation noch offen.
+- 87 (J87) und 184 (Sunsoft-1): festes PRG und CHR-Latch an $6000;
+  Original-Bankreihenfolge, keine WRAM-Freigabe ausser diesem
+  boardspezifischen Register. 155 (MMC1A): 128/128 KiB, Submapper 0,
+  ohne Batterie, gemeinsame bestehende MMC1-Serial-HAL.
+- 74: physische CHR-ROM-Baenke 8/9 von CHR-RAM verdeckt.
+  195: dynamische PPU-seitige RAM-Umschaltung, fuer vollstaendigen
+  ROM-Dump eigener sicherer PPU-Registerpfad erforderlich. Beide
+  bleiben gesperrt. Kein vorgetaeuschter ROM-Dump mit RAM-Daten.
+- Quellen: https://www.nesdev.org/wiki/INES_Mapper_045 ,
+  https://www.nesdev.org/wiki/INES_Mapper_087 ,
+  https://www.nesdev.org/wiki/Sunsoft_1 ,
+  https://www.nesdev.org/wiki/MMC1 ,
+  https://www.nesdev.org/wiki/INES_Mapper_074 ,
+  https://www.nesdev.org/wiki/INES_Mapper_195 .
+- 8 neue Mock-Konfigurationen. Build, Mock-Lauf und Hardwaretest
+  noch offen. Kernel und NES aktualisieren.
+
+
 ## Explizite M2-Pulsfolgen (2026-11-28)
 
 - 7 weitere Mapper-IDs: 57/59/226/237/289/314/332, Submapper 0,
