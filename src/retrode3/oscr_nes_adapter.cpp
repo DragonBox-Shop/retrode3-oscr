@@ -922,7 +922,7 @@ int capabilities_json_v3(char *out, size_t len, char *err, size_t cap)
                 sizes(p.chr_min, p.chr_max) + "},\"read_supported\":true}";
         }
         if (p.mapper == 35u || p.mapper == 153u || p.mapper == 159u ||
-            p.mapper == 168u || p.mapper == 245u)
+            p.mapper == 168u || p.mapper == 245u || p.mapper == 246u)
             rules += ",{\"when\":{\"mapper\":" + id +
                 ",\"battery\":false},\"read_supported\":false,"
                 "\"reason\":\"Board requires nonvolatile memory metadata; ROM read only\"}";
