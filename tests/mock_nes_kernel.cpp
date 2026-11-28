@@ -24,7 +24,7 @@ bool family_address(unsigned m)
 }
 bool family_low(unsigned m)
 {
-    return m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
@@ -35,6 +35,8 @@ unsigned quattro_outer = 0u, quattro_inner = 0u;
 unsigned jaleco_prev = 0u;
 unsigned cd46_outer = 0u, cd46_inner = 0u;
 unsigned fs305_outer = 0u, fs305_inner = 0u;
+unsigned asic162_outer = 0u, asic162_inner = 0u;
+unsigned asic162_mode = 0u;
 unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
 {
@@ -378,6 +380,8 @@ unsigned char mapped_prg(unsigned address)
     if (mapper == 97)
         return rom_prg[((address < 0xc000u ? 15u : ux_bank) * 16384u +
                         (offset & 0x3fffu)) % prg_size];
+    if (mapper == 162 || mapper == 163)
+        return rom_prg[((asic162_outer * 16u + asic162_inner) * 32768u + offset) % prg_size];
     if (mapper == 178)
         return rom_prg[((fs305_outer * 4u + fs305_inner / 2u) * 32768u + offset) % prg_size];
     if (mapper == 46)
@@ -950,6 +954,24 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 41:
+            if (address >= 0x6000u && address <= 0x67ffu && !value) {
+                ax_bank = address & 7u;
+                cn_bank = (cn_bank & 3u) | ((address >> 1) & 12u);
+            } else if (address >= 0x8000u && ax_bank >= 4u && value < 4u &&
+                       mapped_prg(address) == value) {
+                cn_bank = (cn_bank & 12u) | value;
+            } else return -1;
+            break;
+        case 162: case 163:
+            if (address == 0x5300u && value == (mapper == 162 ? 7u : 4u))
+                asic162_mode = value;
+            else if (address == 0x5200u && asic162_mode && value < 4u)
+                asic162_outer = value;
+            else if (address == 0x5000u && asic162_mode && value < 16u)
+                asic162_inner = value;
+            else return -1;
+            break;
         case 178:
             if (address == 0x4800u && !value) {}
             else if (address == 0x4802u && value < 8u) fs305_outer = value;

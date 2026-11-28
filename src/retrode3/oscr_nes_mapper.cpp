@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {41, "Caltron 6-in-1", "caltron41", RegisterFamily::LowLatch, 256, 256, 128, 128},
+        {162, "Waixing FS304 (ROM read)", "fs304", RegisterFamily::LowLatch, 1024, 2048, 0, 0},
+        {163, "Nanjing (ROM read)", "nanjing163", RegisterFamily::LowLatch, 1024, 2048, 0, 0},
         {97, "Irem TAM-S1", "tam-s1", RegisterFamily::Direct, 256, 256, 0, 0},
         {178, "Waixing FS305", "fs305", RegisterFamily::LowLatch, 512, 1024, 0, 0},
         {227, "810449-C-A1 multicart", "multicart227", RegisterFamily::AddressLatch, 512, 1024, 0, 0},
@@ -755,6 +758,16 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 // of WRAM. Only the exact original ROM-bank ports are accepted.
 static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
+    // Caltron inner CHR latch is enabled only with outer A2 set.
+    // The pinned loop selects that state explicitly before every pair.
+    if (c.mapper == 41u && address >= 0x8000u) {
+        if (!c.chr_phase || address != 0xfff0u + data || data >= 4u)
+            unsupported();
+        prg_register(safe_register_address(0x8000u, static_cast<uint8_t>(data), c.io),
+                     static_cast<uint8_t>(data));
+        c.cache_valid = false;
+        return;
+    }
     // Color Dreams 46: outer register in place of WRAM, inner
     // register in PRG window. Retain all original bank operands.
     if (c.mapper == 46u && address == 0x8000u) {
@@ -796,6 +809,21 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     }
     bool allowed = false;
     switch (c.mapper) {
+    case 41:
+        // No WRAM on this board. Preserve the address-selected bank
+        // and the upstream duplicate strobes.
+        allowed = data == 0u && (c.chr_phase ?
+            (address >= 0x6004u && address <= 0x601cu && (address & 7u) == 4u) :
+            (address >= 0x6000u && address <= 0x6007u));
+        break;
+    case 162: case 163:
+        // Only expansion-space bank controls, never the WRAM window
+        // or protection/toggle ports. Original mode initialization.
+        allowed = !c.chr_phase && (
+            (address == 0x5300u && data == (c.mapper == 162u ? 7u : 4u)) ||
+            (address == 0x5200u && data < c.prg_kib / 512u) ||
+            (address == 0x5000u && data < 16u));
+        break;
     case 178:
         // FS305 NROM-256 mode; only PRG bank selectors. The
         // upstream RAM-bank initialization is unnecessary for ROM reads.

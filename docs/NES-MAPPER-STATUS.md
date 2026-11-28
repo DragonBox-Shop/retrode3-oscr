@@ -1,5 +1,32 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Caltron, Waixing FS304 und Nanjing (2026-11-28)
+
+- Drei weitere Mapper-IDs: 41, 162, 163. 151 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 41: Caltron 6-in-1, 256/128 KiB PRG/CHR, Submapper 0.
+  Adresse $6000-$67FF waehlt PRG und CHR-Outerbank; A2
+  aktiviert Inner-CHR-Latch. Upstream setzt diesen Zustand
+  vor jeder CHR-Bank. Inner-Latch konfliktfrei in PRG-ROM,
+  doppelte Upstream-Strobes unveraendert. Kein WRAM.
+- 162/163: 1024/2048 KiB PRG, CHR-RAM, Submapper 0,
+  ohne Batterie. Expansion-Register 5300 (Mode 7/4),
+  5200 (Outer), 5000 (Inner). Keine WRAM-, Schutz- oder
+  Toggle-Register. Katalogeintraege mit Batterie bleiben
+  durch die globale Batteriesperre blockiert; vorerst
+  vor allem manuell nutzbare Profile. Spaeter gesondert
+  ROM-only-Freigabe fuer Batterievarianten pruefen.
+- Fuenf neue Mock-Konfigurationen mit voller Payload,
+  Registertrace, schreibfreier Probe und Batteriesperre.
+- Referenzen: https://www.nesdev.org/wiki/INES_Mapper_041 ,
+  Mesen2 Ntdec/Caltron41.h, Waixing/Waixing162.h und Nanjing.h.
+- 29 bleibt offen: Flash-Write-Enable ueber EXP0 muss
+  hardwareseitig geprueft werden. 122 ist historischer
+  Alias von 184, konkreter Katalogeintrag nicht eindeutig.
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und physische Tests noch offen.
+
+
 ## TAM-S1, FS305 und 810449-C-A1 (2026-11-28)
 
 - Drei weitere Mapper-IDs: 97, 178, 227. 148 von 195
