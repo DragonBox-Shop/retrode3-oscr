@@ -14,7 +14,7 @@ unsigned mmc_mode = 0, mmc_prg_bank = 0, mmc_chr_bank = 0;
 unsigned family_chr[8] = {};
 bool family_address(unsigned m)
 {
-    return m == 58 || m == 61 || m == 200 || m == 202 || m == 212;
+    return m == 58 || m == 61 || m == 63 || m == 200 || m == 202 || m == 212 || m == 229;
 }
 bool family_low(unsigned m)
 {
@@ -82,13 +82,13 @@ bool family_direct(unsigned m)
 bool family_latch(unsigned m)
 {
     return m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
-           m == 30 || m == 78 || m == 94 || m == 148;
+           m == 30 || m == 78 || m == 94 || m == 107 || m == 148 || m == 203;
 }
 bool family_new(unsigned m)
 {
     return family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
            family_direct(m) || family_latch(m) || m == 28 ||
-           m == 5 || m == 16 || m == 19 || m == 157;
+           m == 5 || m == 16 || m == 19 || m == 157 || m == 228;
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
 unsigned action53_select = 0xffu;
@@ -106,7 +106,7 @@ bool initialized = false;
 unsigned char pattern_prg(unsigned i)
 {
     return static_cast<unsigned char>((i * 7u + (i >> 8) * 11u +
-                                      (i >> 13) * 33u + 13u) & 255u);
+                                      (i >> 13) * 33u + 13u + (mapper == 63 || mapper == 228 ? (i >> 21) * 79u : 0u)) & 255u);
 }
 unsigned char pattern_chr(unsigned i)
 {
@@ -286,7 +286,11 @@ unsigned char mapped_prg(unsigned address)
     unsigned offset = address - 0x8000u;
     if (mapper == 31)
         return rom_prg[(nsf_banks[offset >> 12] * 4096u + (offset & 0xfffu)) % prg_size];
+    if (mapper == 228 || mapper == 107)
+        return rom_prg[(ax_bank * 32768u + offset) % prg_size];
     if (family_address(mapper)) {
+        if (mapper == 229 && ux_bank == 0u)
+            return rom_prg[offset];
         if (mapper == 58)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
         return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
@@ -329,6 +333,8 @@ unsigned char mapped_prg(unsigned address)
         return rom_prg[(direct_prg[0] * 8192u + (address & 0x1fffu)) % prg_size];
     if (mapper == 28)
         return rom_prg[(ax_bank * 32768u + offset) % prg_size];
+    if (mapper == 203)
+        return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
     if (family_latch(mapper)) {
         if (mapper == 241 || mapper == 148)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
@@ -370,7 +376,7 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
-    if (family_address(mapper) || family_low(mapper))
+    if (mapper == 228 || family_address(mapper) || family_low(mapper))
         return rom_chr[(cn_bank * 8192u + address) % chr_size];
     if (mapper == 1)
         return rom_chr[((mmc1_chr & 0x1eu) * 4096u + address) % chr_size];
@@ -581,6 +587,13 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             if (!(address & 0x10u)) return -1;
             ux_bank = ((address & 15u) << 1) | ((address >> 5) & 1u);
             break;
+        case 63:
+            if (address & 3u) return -1;
+            ux_bank = (address & 0x3fcu) >> 2;
+            break;
+        case 229:
+            ux_bank = cn_bank = address & 31u;
+            break;
         case 200: case 212:
             ux_bank = cn_bank = address & 7u;
             break;
@@ -619,6 +632,16 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
         return 1;
     }
+    if (mapper == 228) {
+        if (address < 0x8000u || (address & 0x20u)) return -1;
+        unsigned chip = (address >> 11) & 3u;
+        if (chip == 2u || (prg_size == 256u * 1024u && chip)) return -1;
+        unsigned physical = chip == 3u ? 2u : chip;
+        ax_bank = physical * 16u + ((address >> 7) & 15u);
+        cn_bank = ((address & 15u) << 2) | (value & 3u);
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
     // Fail on any bus-conflicting write. Sanni's unsupported fallback
     // deliberately has no equivalent in the production mapper adapter.
     if ((mapper == 2 || mapper == 3 || mapper == 7 || mapper == 11 || mapper == 66 || mapper == 71 || family_latch(mapper)) && mapped_prg(address) != value)
@@ -643,7 +666,9 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     else if (mapper == 2 || mapper == 71) ux_bank = value;
     else if (mapper == 3) cn_bank = value;
     else if (family_latch(mapper)) {
-        if (mapper == 148) {
+        if (mapper == 107) { ax_bank = value >> 1; cn_bank = value & 7u; }
+        else if (mapper == 203) { ux_bank = value >> 2; cn_bank = value & 3u; }
+        else if (mapper == 148) {
             ax_bank = value >> 3;
             cn_bank = value & 7u;
         } else if (mapper == 30) {

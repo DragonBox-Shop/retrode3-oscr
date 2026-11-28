@@ -8,7 +8,7 @@
  * of newly enabled development layouts is tracked separately. */
 namespace retrode3 { namespace nesmapper {
 // Additional reviewed ROM profiles share register primitives, not bank loops.
-enum class RegisterFamily { Mmc2, Mmc3, Fme7, Direct, Latch, Expansion, Mmc5, Bandai, Namco, OuterMmc3, AddressLatch, LowLatch };
+enum class RegisterFamily { Mmc2, Mmc3, Fme7, Direct, Latch, Expansion, Mmc5, Bandai, Namco, OuterMmc3, AddressLatch, LowLatch, CombinedLatch };
 struct FamilyProfile {
     unsigned mapper;
     const char *label;
@@ -19,6 +19,9 @@ struct FamilyProfile {
 const FamilyProfile *family_profiles(std::size_t &count);
 const FamilyProfile *family_profile(unsigned mapper);
 unsigned family_submapper_mask(unsigned mapper);
+// Some boards have exact, non-power-of-two or coupled ROM sizes.
+struct GeometryPair { unsigned prg_kib, chr_kib; };
+const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count);
 bool geometry(unsigned mapper, unsigned submapper, unsigned prg_kib,
               unsigned chr_kib);
 bool runtime_writes_enabled();

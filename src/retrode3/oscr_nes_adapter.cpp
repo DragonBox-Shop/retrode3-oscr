@@ -759,7 +759,7 @@ int capabilities_json_v3(char *out, size_t len, char *err, size_t cap)
            {"value":206,"label":"DxROM","read_supported":true},
            {"value":268,"label":"SMD133 (Coolboy/Mindkids)","read_supported":true}]},
 {"id":"submapper","label":"Submapper","type":"integer","minimum":0,"maximum":15,"required":true,"default":0},
-{"id":"prg_kib","label":"PRG ROM (KiB)","type":"integer","minimum":16,"maximum":1024,"required":true},
+{"id":"prg_kib","label":"PRG ROM (KiB)","type":"integer","minimum":16,"maximum":3072,"required":true},
 {"id":"chr_kib","label":"CHR ROM (KiB)","type":"enum","required":true,"values":[0,8,16,32,64,128,256,512,1024]},
 {"id":"mirroring","label":"Mirroring","type":"enum","required":true,
  "values":["horizontal","vertical","four_screen"]},
@@ -818,10 +818,32 @@ int capabilities_json_v3(char *out, size_t len, char *err, size_t cap)
             submappers += std::to_string(sub);
         }
         submappers += "]";
-        rules += ",{\"when\":{\"mapper\":" + id +
-            "},\"allow\":{\"submapper\":" + submappers + ",\"prg_kib\":" +
-            sizes(p.prg_min, p.prg_max) + ",\"chr_kib\":" +
-            sizes(p.chr_min, p.chr_max) + "},\"read_supported\":true}";
+        std::size_t pair_count = 0;
+        const retrode3::nesmapper::GeometryPair *pairs =
+            retrode3::nesmapper::family_exact_geometries(p.mapper, pair_count);
+        if (pair_count) {
+            std::string prgs("[");
+            std::string chrs("[");
+            for (std::size_t j = 0; j < pair_count; ++j) {
+                if (j) { prgs += ","; chrs += ","; }
+                prgs += std::to_string(pairs[j].prg_kib);
+                chrs += std::to_string(pairs[j].chr_kib);
+            }
+            rules += ",{\"when\":{\"mapper\":" + id +
+                "},\"allow\":{\"submapper\":" + submappers +
+                ",\"prg_kib\":" + prgs + "],\"chr_kib\":" + chrs +
+                "]},\"read_supported\":true}";
+            for (std::size_t j = 0; j < pair_count; ++j)
+                rules += ",{\"when\":{\"mapper\":" + id +
+                    ",\"prg_kib\":" + std::to_string(pairs[j].prg_kib) +
+                    "},\"allow\":{\"chr_kib\":[" +
+                    std::to_string(pairs[j].chr_kib) + "]},\"read_supported\":true}";
+        } else {
+            rules += ",{\"when\":{\"mapper\":" + id +
+                "},\"allow\":{\"submapper\":" + submappers + ",\"prg_kib\":" +
+                sizes(p.prg_min, p.prg_max) + ",\"chr_kib\":" +
+                sizes(p.chr_min, p.chr_max) + "},\"read_supported\":true}";
+        }
         rules += ",{\"when\":{\"mapper\":" + id +
             ",\"battery\":true},\"read_supported\":false,"
             "\"reason\":\"Battery-backed bank switching not approved\"}";

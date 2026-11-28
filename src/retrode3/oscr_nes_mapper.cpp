@@ -199,6 +199,11 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {200, "NROM-128 multicart", "multicart200", RegisterFamily::AddressLatch, 32, 128, 16, 64},
         {202, "150-in-1 multicart", "multicart202", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {212, "Super HiK multicart", "multicart212", RegisterFamily::AddressLatch, 32, 128, 16, 64},
+        {63, "NTDEC Powerful multicart", "multicart63", RegisterFamily::AddressLatch, 3072, 3072, 0, 0},
+        {107, "Magic Dragon", "mapper107", RegisterFamily::Latch, 128, 128, 64, 64},
+        {203, "35-in-1", "multicart203", RegisterFamily::Latch, 64, 64, 32, 32},
+        {228, "Active Enterprises (Action 52)", "action52", RegisterFamily::CombinedLatch, 256, 1536, 128, 512},
+        {229, "31-in-1", "multicart229", RegisterFamily::AddressLatch, 512, 512, 256, 256},
     };
     count = sizeof(profiles) / sizeof(profiles[0]);
     return profiles;
@@ -225,13 +230,33 @@ unsigned family_submapper_mask(unsigned mapper)
     default: return 1u;
     }
 }
+const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
+{
+    static const GeometryPair ntdec[] = {{3072, 0}};
+    static const GeometryPair active[] = {{256, 128}, {1536, 512}};
+    switch (mapper) {
+    case 63: count = sizeof(ntdec) / sizeof(ntdec[0]); return ntdec;
+    case 228: count = sizeof(active) / sizeof(active[0]); return active;
+    default: count = 0; return NULL;
+    }
+}
 bool geometry(unsigned mapper, unsigned submapper, unsigned prg, unsigned chr)
 {
-    if (const FamilyProfile *p = family_profile(mapper))
-        return submapper < 16u && (family_submapper_mask(mapper) & (1u << submapper)) &&
-            power_two(prg) && (chr == 0u || power_two(chr)) &&
+    if (const FamilyProfile *p = family_profile(mapper)) {
+        if (submapper >= 16u || !(family_submapper_mask(mapper) & (1u << submapper)))
+            return false;
+        std::size_t count = 0;
+        const GeometryPair *pairs = family_exact_geometries(mapper, count);
+        if (count) {
+            for (std::size_t i = 0; i < count; ++i)
+                if (pairs[i].prg_kib == prg && pairs[i].chr_kib == chr)
+                    return true;
+            return false;
+        }
+        return power_two(prg) && (chr == 0u || power_two(chr)) &&
             prg >= p->prg_min && prg <= p->prg_max &&
             chr >= p->chr_min && chr <= p->chr_max;
+    }
     // SMD133: deliberately start with the 512 KiB PRG / 256 KiB
     // CHR-RAM profile used by the Retro-Bit rerelease. No CHR-ROM reads,
     // no later ASIC variants or arbitrary multicart geometries.
@@ -309,7 +334,12 @@ void dump(unsigned mapper, unsigned submapper, unsigned prg_kib,
     GeneratedContext state = {mapper, submapper, false, smd_no_prg_ram, io, 0, {}, false, 0xffu,
                               prg_kib, chr_kib, false, false};
     ContextScope scope(state);
-    OSCR::Cores::NES::generatedReadPRG(mapper, exponent(prg_kib, 16));
+    // Upstream 228 uses exponent 6 for 1024 KiB plus its explicit
+    // third-chip loop; 63 emits exactly 192 16-KiB banks.
+    // Public geometry and output length remain the actual sizes.
+    const unsigned prg_exponent = mapper == 228u && prg_kib == 1536u ?
+        6u : exponent(prg_kib, 16);
+    OSCR::Cores::NES::generatedReadPRG(mapper, prg_exponent);
     if (chr_kib) {
         state.chr_phase = true;
         state.outer_initialized = false;
@@ -375,6 +405,8 @@ static bool latch_register_allowed(unsigned mapper, unsigned data)
     case 78: return (data & ~0xf7u) == 0;
     case 94: return data <= 28u && !(data & 3u);
     case 148: return data < 8u;
+    case 107: return data < 8u;
+    case 203: return data <= 12u;
     default: return false;
     }
 }
@@ -462,7 +494,8 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
 // Match the ROM byte at that address instead of relocating the write.
 static void address_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
-    if (data != 0u || address < 0x8000u || address > 0xffffu) unsupported();
+    if (address < 0x8000u || address > 0xffffu) unsupported();
+    if (c.mapper != 229u && data != 0u) unsupported();
     bool allowed = false;
     switch (c.mapper) {
     case 58:
@@ -473,6 +506,14 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
         // Only PRG-only boards: Sanni selects NROM-128, with A5
         // choosing A14 and A0-A3 choosing the upper PRG lines.
         allowed = !c.chr_phase && (address & ~0x2fu) == 0x8010u;
+        break;
+    case 63:
+        allowed = !c.chr_phase && address >= 0x8000u && address <= 0x82fcu &&
+                  !(address & 3u);
+        break;
+    case 229:
+        allowed = address >= 0x8000u && address <= 0x801fu &&
+                  data == (address & 31u);
         break;
     case 200: case 212:
         allowed = (address & ~7u) == 0x8000u;
@@ -581,6 +622,23 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 if ((address != 0xa000u && address != 0xb000u && address != 0xc000u) ||
                     data >= (address == 0xa000u ? 16u : 32u)) unsupported();
                 break;
+            case RegisterFamily::CombinedLatch:
+                // 228: A11/A12 select physical PRG chip, A6-A10 select
+                // PRG page, A0-A3 and D0-D1 select CHR. Preserve both
+                // parts of the upstream write. Never select absent chip 2.
+                if (c.mapper != 228u) unsupported();
+                if (c.chr_phase) {
+                    if (address < 0x8000u || address > 0x800fu || data > 3u ||
+                        ((address & 15u) * 4u + data >= c.chr_kib / 8u))
+                        unsupported();
+                } else {
+                    if (data || (address & 0x7fu) || address < 0x8000u ||
+                        (c.prg_kib == 256u ? address > 0x8380u :
+                         !((address <= 0x8f80u) ||
+                           (address >= 0x9800u && address <= 0x9f80u))))
+                        unsupported();
+                }
+                break;
             case RegisterFamily::AddressLatch:
                 address_latch_write(c, address, data);
                 return;
@@ -670,7 +728,14 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 // mapping, never a conflicting fallback address.
                 if (address < 0x8000u || !latch_register_allowed(c.mapper, data))
                     unsupported();
-                if (c.mapper == 30u || c.mapper == 94u) {
+                if ((c.mapper == 107u && (address != 0xc000u ||
+                     (c.chr_phase ? data >= c.chr_kib / 8u :
+                      (data & 1u) || data / 2u >= c.prg_kib / 32u))) ||
+                    (c.mapper == 203u && (address != 0x8000u ||
+                     (c.chr_phase ? data >= c.chr_kib / 8u :
+                      (data & 3u) || data / 4u >= c.prg_kib / 16u))))
+                    unsupported();
+                if (c.mapper == 30u || c.mapper == 94u || c.mapper == 107u) {
                     // Mapper 30 can contain flash: ONLY write its bank
                     // latch in $C000-$FFFF, never the flash command area.
                     // Mapper 94 likewise has a fixed upper ROM bank.

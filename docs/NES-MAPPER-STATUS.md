@@ -1,5 +1,34 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Nicht-zweierpotente ROMs und kombinierte Latches (2026-11-28)
+
+- 5 weitere Mapper-IDs: 63 (NTDEC 3072 KiB PRG), 107 (Magic Dragon),
+  203 (35-in-1), 228 (Action 52/Cheetahmen II), 229 (31-in-1).
+  Insgesamt 80 von 195 Upstream-PRG-IDs fuer eingeschraenkte ROM-Profile.
+- Gemeinsame Exact-Geometry-Tabelle fuer HAL und Auswahlschema.
+  Mapper 228 ausschliesslich 256/128 oder 1536/512 KiB PRG/CHR.
+  Mapper 63 ausschliesslich 3072/0 KiB. PRG-Auswahl bis 3072 KiB.
+  iNES-Laengenfelder koennen beide Sondergroessen exakt darstellen.
+- Sannis Original-228-Algorithmus erwartet fuer 1536 KiB den
+  Exponenten 6 (1024 KiB plus separater dritter 512-KiB-Chip).
+  Chip 2 ist nicht bestueckt, Chip 3 folgt auf Chip 1 im Dump.
+  Mapper 63 upstream 192 x 16 KiB, Adress-Latch, keine CHR-ROM.
+  Keine Aenderung an Upstream, Generator oder Patchliste.
+- 228: kombinierte Adress-/Datenpolicy, D0/D1 bleiben unveraendert,
+  nur originaler ROM-Registerbereich. Elektrische OE-/WE- und
+  Buskonfliktfreiheit noch nicht vermessen; keine Hardwarefreigabe.
+  107/203: Konflikt-Scan, 63/229: Adresse erhalten und ROM-Byte
+  spiegeln. Keine SRAM-/Flash-Freigaben.
+- Referenzen: https://www.nesdev.org/wiki/INES_Mapper_228 ,
+  https://nescartdb.com/profile/view/1271/action-52 ,
+  https://www.nesdev.org/wiki/INES_Mapper_063 ,
+  https://www.nesdev.org/wiki/INES_Mapper_203 ,
+  https://www.nesdev.org/wiki/INES_Mapper_229 ,
+  https://www.nesdev.org/wiki/User:Lidnariq/Discrete_Logic_Table .
+- Synthetische Payload- und Chipselect-Regressionen hinzugefuegt.
+  Build/CI und reale Hardwaretests noch offen.
+
+
 ## Adress-Latches und Low-Address-Register (2026-11-28)
 
 - Neun weitere Mapper-IDs: 31, 38, 58, 61, 86, 140, 200, 202, 212.
