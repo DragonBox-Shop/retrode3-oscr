@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {97, "Irem TAM-S1", "tam-s1", RegisterFamily::Direct, 256, 256, 0, 0},
+        {178, "Waixing FS305", "fs305", RegisterFamily::LowLatch, 512, 1024, 0, 0},
+        {227, "810449-C-A1 multicart", "multicart227", RegisterFamily::AddressLatch, 512, 1024, 0, 0},
         {40, "NTDEC 2722 FDS conversion", "fds40", RegisterFamily::Direct, 64, 64, 8, 8},
         {46, "Color Dreams multicart", "colordreams46", RegisterFamily::LowLatch, 128, 1024, 64, 1024},
         {93, "Sunsoft-2 / Sunsoft-3R", "sunsoft93", RegisterFamily::Latch, 128, 128, 0, 0},
@@ -454,6 +457,7 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {97, 0x8000, 0, 15},
         {40, 0xffff, 0, 7},
         {42, 0xe000, 0, 11}, {42, 0x8000, 0, 15},
         {67, 0x8800, 0, 63},
@@ -705,6 +709,13 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
             (c.chr_phase ? address - 0x8000u < c.chr_kib / 8u :
              !(address & 3u) && ((address - 0x8000u) >> 2) < c.prg_kib / 16u);
         break;
+    case 227: {
+        // NROM-256: A3-A6 and A8 select a 32 KiB bank.
+        const unsigned bank = ((address >> 3) & 15u) | ((address >> 4) & 16u);
+        allowed = !c.chr_phase && bank < c.prg_kib / 32u &&
+            address == (0x8083u | ((bank & 15u) << 3) | ((bank & 16u) << 4));
+        break;
+    }
     case 235:
         // Only single-chip 1 MiB version: A8/A9 remain zero.
         // Multi-chip versions need separate chip-select verification.
@@ -785,6 +796,14 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     }
     bool allowed = false;
     switch (c.mapper) {
+    case 178:
+        // FS305 NROM-256 mode; only PRG bank selectors. The
+        // upstream RAM-bank initialization is unnecessary for ROM reads.
+        if (!c.chr_phase && address == 0x4803u && data == 0u) return;
+        allowed = !c.chr_phase && ((address == 0x4800u && data == 0u) ||
+            (address == 0x4802u && data < c.prg_kib / 128u) ||
+            (address == 0x4801u && data < 8u && !(data & 1u)));
+        break;
     case 46:
         allowed = address == 0x6000u && (c.chr_phase ?
             (!(data & 15u) && (data >> 1) < c.chr_kib / 8u) :
@@ -1108,7 +1127,7 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 break;
             case RegisterFamily::Direct:
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
-                if (c.mapper == 40u && c.chr_phase) unsupported();
+                if ((c.mapper == 40u || c.mapper == 97u) && c.chr_phase) unsupported();
                 if (c.mapper == 42u && address != (c.chr_phase ? 0x8000u : 0xe000u))
                     unsupported();
                 if (c.mapper == 67u && !c.chr_phase) unsupported();

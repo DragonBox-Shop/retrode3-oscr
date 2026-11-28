@@ -20,11 +20,11 @@ bool family_pulse(unsigned m)
 unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
-    return m == 286 || m == 261 || m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
+    return m == 227 || m == 286 || m == 261 || m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
 }
 bool family_low(unsigned m)
 {
-    return m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
@@ -34,6 +34,7 @@ unsigned aorom470_outer = 0u;
 unsigned quattro_outer = 0u, quattro_inner = 0u;
 unsigned jaleco_prev = 0u;
 unsigned cd46_outer = 0u, cd46_inner = 0u;
+unsigned fs305_outer = 0u, fs305_inner = 0u;
 unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
 {
@@ -96,7 +97,7 @@ bool family_mmc3(unsigned m)
 bool family_direct(unsigned m)
 {
     switch (m) {
-    case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
+    case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
     case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
@@ -362,7 +363,7 @@ unsigned char mapped_prg(unsigned address)
     if (family_address(mapper)) {
         if (mapper == 229 && ux_bank == 0u)
             return rom_prg[offset];
-        if (mapper == 58 || mapper == 201 || mapper == 213 || mapper == 235 || mapper == 288)
+        if (mapper == 58 || mapper == 201 || mapper == 213 || mapper == 227 || mapper == 235 || mapper == 288)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
         if (mapper == 221)
             return rom_prg[((ntdec221_outer | ntdec221_inner) * 16384u +
@@ -374,6 +375,11 @@ unsigned char mapped_prg(unsigned address)
             (address >= 0xe000u ? prg_size / 8192u - 1u : (address >> 13) & 3u);
         return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
     }
+    if (mapper == 97)
+        return rom_prg[((address < 0xc000u ? 15u : ux_bank) * 16384u +
+                        (offset & 0x3fffu)) % prg_size];
+    if (mapper == 178)
+        return rom_prg[((fs305_outer * 4u + fs305_inner / 2u) * 32768u + offset) % prg_size];
     if (mapper == 46)
         return rom_prg[((((cd46_outer & 15u) << 1) | (cd46_inner & 1u)) * 32768u + offset) % prg_size];
     if (mapper == 312)
@@ -901,6 +907,10 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             ux_bank = (address >> 2) & 3u;
             cn_bank = address & 3u;
             break;
+        case 227:
+            if ((address & ~0x178u) != 0x8083u) return -1;
+            ax_bank = ((address >> 3) & 15u) | ((address >> 4) & 16u);
+            break;
         case 235:
             if (address & 0x0f00u) return -1;
             ax_bank = address & 31u;
@@ -940,6 +950,12 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 178:
+            if (address == 0x4800u && !value) {}
+            else if (address == 0x4802u && value < 8u) fs305_outer = value;
+            else if (address == 0x4801u && value < 8u && !(value & 1u)) fs305_inner = value;
+            else return -1;
+            break;
         case 46:
             if (address == 0x6000u) cd46_outer = value;
             else if (address >= 0x8000u && mapped_prg(address) == value) cd46_inner = value;
@@ -1163,6 +1179,10 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     else if (family_direct(mapper)) {
         switch (mapper) {
+        case 97:
+            if (address != 0x8000u || value >= 16u) return -1;
+            ux_bank = value;
+            break;
         case 40:
             if (address != 0xffffu || value >= 8u) return -1;
             direct_prg[0] = value;

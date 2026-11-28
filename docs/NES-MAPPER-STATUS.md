@@ -1,5 +1,33 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## TAM-S1, FS305 und 810449-C-A1 (2026-11-28)
+
+- Drei weitere Mapper-IDs: 97, 178, 227. 148 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 97: Irem TAM-S1, 256 KiB PRG / CHR-RAM, Submapper 0.
+  Fixiert letzte Bank unten, nicht erste wie Mapper 180.
+  Generatorpatch liest alle 16 Baenke im oberen Fenster
+  nach expliziter Bankwahl am unteren Register $8000.
+- 178: FS305, 512/1024 KiB PRG / CHR-RAM, Submapper 0.
+  NROM-256-Modus, nur 4800/4801/4802. Unterdrueckt
+  unnoetige RAM-Bankinitialisierung 4803; keine RAM-Writes.
+  Originale wiederholte Bankwahl pro 512-Byte-Block bleibt.
+  Andere Submapper und Batterievarianten gesperrt.
+- 227: 512/1024 KiB PRG / CHR-RAM, Submapper 0 ohne
+  Batterie. NROM-256, A3-A6/A8, kein DIP-Read-Modus.
+  Generatorpatch ergaenzt A8 fuer die obere 512 KiB.
+  Konfliktfreies Datenbyte bei unveraenderter Adresse.
+  Submapper 1/2 bleiben offen.
+- Fuenf neue Mock-Konfigurationen mit voller Payload,
+  Registertrace, schreibfreier Probe und Batteriesperre.
+- Referenzen: https://www.nesdev.org/wiki/Irem_TAM-S1_pinout ,
+  https://www.nesdev.org/wiki/INES_Mapper_178 ,
+  https://www.nesdev.org/wiki/INES_Mapper_227 .
+- Sanni-Original, Generator selbst und Kernel unveraendert.
+  Zwei Generatorpatches. Build, Mock-Lauf und Hardwaretests
+  noch offen.
+
+
 ## NTDEC 2722, Color Dreams und Sunsoft-3R (2026-11-28)
 
 - Vier weitere Mapper-IDs: 40, 46, 93, 144. 145 von 195

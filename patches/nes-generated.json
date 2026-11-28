@@ -48,5 +48,15 @@
     "reason": "Mapper 46 uses 8 KiB CHR banks, while NES_CHR is exponent in 4 KiB units; divide count by 2, preserve bank operands and loop.",
     "before": "    case 46:\n      banks = OSCR::Util::power<2>(NES_CHR);  // 8k banks",
     "after": "    case 46:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;  // 8k banks"
+  },
+  {
+    "reason": "Mapper 97 TAM-S1 fixes the LAST bank at $8000 and switches $C000; mapper 180 fixes the first. Separate the shared case, retain original 16 KiB bank loop and select bank zero explicitly (NESdev TAM-S1 pinout, Mesen2 IremTamS1).",
+    "before": "      case 97:   // fixed first bank\n      case 180:",
+    "after": "      case 97:   // fixed last bank at $8000; switchable at $C000\n        banks = OSCR::Util::power<2>(NES_PRG);\n        for (size_t i = 0; i < banks; i++) {\n          write_prg_byte(0x8000, i);\n          dumpBankPRG(0x4000, 0x8000, base);\n        }\n        break;\n\n      case 180:"
+  },
+  {
+    "reason": "Mapper 227 NROM-256 bank bit 4 is CPU A8 (NESdev mapper 227). Include it for 1 MiB ROM instead of repeating lower 512 KiB.",
+    "before": "write_prg_byte(0x8083 + ((i & 0xF) << 3), 0);",
+    "after": "write_prg_byte(0x8083 | ((i & 0xF) << 3) | ((i & 0x10) << 4), 0);"
   }
 ]
