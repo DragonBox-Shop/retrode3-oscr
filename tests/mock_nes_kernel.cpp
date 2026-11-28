@@ -231,7 +231,7 @@ void init()
                 rom_chr[chr_size - 1] = 0x00;
             }
         }
-        if (mapper == 1 && prg_size >= 32768u &&
+        if ((mapper == 1 || mapper == 153 || mapper == 159) && prg_size >= 32768u &&
             std::getenv("RETRODE_MOCK_NES_BATTERY_PROBE")) {
             // The actual Sanni A Ressha de Ikou first-window CRC32
             // A24E2D45, synthesized entirely from zeroes + four bytes.
