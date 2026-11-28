@@ -1705,7 +1705,7 @@ class TestNesMapperBanks(unittest.TestCase):
                 for i in range(banks):
                     if mapper == 315:
                         outer = (((i & 0x100) >> 8) | ((i & 0x80) >> 6) |
-                                 ((i & 0x40) >> 3)) if chr_phase else ((i & 30) >> 3)
+                                 ((i & 0x40) >> 3)) if chr_phase else (2 * (i // 16))
                     elif not chr_phase:
                         outer = ((i & 0x300) >> 4) | ((i & 0x70) >> 4)
                     elif mapper == 126:

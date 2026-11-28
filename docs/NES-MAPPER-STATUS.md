@@ -1,5 +1,25 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Paketbuild: Mapper 315 PRG Outer-Latch (2026-11-28)
+
+- Buildserver: 66/67 Mapper-Tests bestanden. Letzter Fehler
+  bei 315, nach 64 KiB PRG (i=8), HAL lehnt D0 ab.
+- Upstream (i & 30) >> 3 kopiert inneres PRG-Bit 3
+  irrtuemlich in das CHR-A18-Outer-Bit D0. Fuer die
+  freigegebenen 128/256 KiB PRG-Profile nur (i & 0x10)
+  >> 3 verwenden: 16 x 8 KiB pro 128-KiB-Outerbank.
+  HAL und unabhaengiger Mock-Bankdecoder unveraendert.
+  Testtrace berechnet Outerbank ueber Division durch 16.
+- Alle 16/32 PRG-Seiten und 128/256 CHR-Seiten rechnerisch
+  gegen HAL- und Mock-Dekodierung geprueft; 32 Patch-Anker
+  und PRG/CHR-Labelreihenfolge geprueft. Build/Mock-Lauf offen.
+- NESdev NES_2.0_Mapper_315 beschreibt Datenlatch, wie der
+  gepinnte OSCR. FCEUmm 830134C.c verwendet abweichend
+  Adressbits. Physische Registerdekodierung bleibt zu testen;
+  keine neue Adressfreigabe oder Hardwarequalifikation.
+- Kernel, Upstream, master unveraendert.
+
+
 ## Paketbuild-Regressionen (2026-11-28)
 
 - Buildserver: 62/67 Mapper-Tests bestanden. Fuenf Fehler

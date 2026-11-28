@@ -153,5 +153,10 @@
     "reason": "Mapper 214: CHR bank uses A0-A1, PRG uses A2-A3 (Mesen2 Mapper214.h). Correct only the CHR address operand; PRG loop retains shift by 2.",
     "before": "    case 214:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000 | (i << 2), 0);\n        dumpBankCHR(0x0, 0x2000);\n      }\n      break;",
     "after": "    case 214:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000 | i, 0);\n        dumpBankCHR(0x0, 0x2000);\n      }\n      break;"
+  },
+  {
+    "reason": "Mapper 315 BMC-830134C: outer PRG A17 is selected by D1, while D0 selects CHR A18. For the approved 128/256 KiB PRG profiles, use only bank-index bit 4. Do not copy inner PRG bit 3 into the outer CHR selector. Preserve MMC3 loop and HAL allowlist (NESdev NES_2.0_Mapper_315).",
+    "before": "            case 315:\n              write_prg_byte(0x6800, (i & 30) >> 3);\n              break;",
+    "after": "            case 315:\n              write_prg_byte(0x6800, (i & 0x10) >> 3);\n              break;"
   }
 ]
