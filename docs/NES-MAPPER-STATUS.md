@@ -1,5 +1,32 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Kombinierte Multicart- und Jaleco-Flankenlatches (2026-11-28)
+
+- Vier weitere Mapper-IDs: 62, 519, 72, 92. 138 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 62: 512/256, 1024/512, 2048/1024 KiB PRG/CHR.
+  PRG 32-KiB-Modus, High-Bit A6 ab Bank 32; CHR
+  kombiniert A0-A4 mit D0/D1. Exakte Adress-/Datenpaare.
+- 519: EH8813A, 64/32, 128/64, 128/128 KiB.
+  Nur A1/A2 fuer PRG, D0-D3 fuer CHR; DIP-Leseumleitung
+  A6 bleibt aus. 256-KiB-PRG-Variante nicht freigegeben,
+  da dokumentiertes Mesen2-Modell nur vier 32-KiB-Baenke
+  adressiert. Weitere Platinen separat qualifizieren.
+- 72/92: JF-17/19, 128/128 bzw. 256/128 KiB.
+  D7-Flanke fuer PRG, D6 fuer CHR. Originale Reset- und
+  Assert/Deassert-Schreibfolge, konfliktfreies ROM-Datenbyte.
+  Keine Sound-Kommandobits D4/D5. JF-19 schaltet das obere
+  16-KiB-Fenster, JF-17 das untere.
+- Alle Profile Submapper 0 ohne Batterie. Sieben neue
+  Mock-Konfigurationen mit Payload, Registertrace und
+  schreibfreier Probe, Batteriesperre; CHR-Testmuster
+  bei 62 unterscheidet auch obere 256-KiB-Bloecke.
+- Referenzen: Mesen2 Unlicensed/Mapper62.h, Eh8813A.h,
+  Jaleco/JalecoJf17_19.h; gepinntes OSCR NES.cpp.
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und physische Tests noch offen.
+
+
 ## Quattro BF9096, Kaiser KS7013B und X1-017 (2026-11-28)
 
 - Drei weitere Mapper-IDs: 232, 312, 552. 134 von 195 Upstream-

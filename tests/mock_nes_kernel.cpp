@@ -32,6 +32,7 @@ unsigned nsf_banks[8] = {0, 0, 0, 0, 0, 0, 0, 255};
 unsigned ntdec221_outer = 0u, ntdec221_inner = 0u;
 unsigned aorom470_outer = 0u;
 unsigned quattro_outer = 0u, quattro_inner = 0u;
+unsigned jaleco_prev = 0u;
 bool family_outer(unsigned m)
 {
     switch (m) {
@@ -102,14 +103,14 @@ bool family_direct(unsigned m)
 }
 bool family_latch(unsigned m)
 {
-    return m == 232 || m == 34 || m == 39 || m == 96 || m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
+    return m == 72 || m == 92 || m == 232 || m == 34 || m == 39 || m == 96 || m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
            m == 30 || m == 78 || m == 94 || m == 107 || m == 148 || m == 203;
 }
 bool family_new(unsigned m)
 {
     return family_pulse(m) || family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
            family_direct(m) || family_latch(m) || m == 28 ||
-           m == 5 || m == 16 || m == 19 || m == 155 || m == 157 || m == 228;
+           m == 5 || m == 16 || m == 19 || m == 155 || m == 157 || m == 228 || m == 62 || m == 519;
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
 unsigned kaiser_selected = 0xffu;
@@ -135,7 +136,7 @@ unsigned char pattern_prg(unsigned i)
 unsigned char pattern_chr(unsigned i)
 {
     return static_cast<unsigned char>((i * 5u + (i >> 8) * 17u +
-                                      (i >> 10) * 41u + 9u + ((family_outer(mapper) || mapper == 225 || mapper == 255) ? (i >> 18) * 53u : 0u)) & 255u);
+                                      (i >> 10) * 41u + 9u + ((family_outer(mapper) || mapper == 225 || mapper == 255 || mapper == 62) ? (i >> 18) * 53u : 0u)) & 255u);
 }
 void init()
 {
@@ -344,7 +345,7 @@ unsigned char mapped_prg(unsigned address)
     }
     if (mapper == 31)
         return rom_prg[(nsf_banks[offset >> 12] * 4096u + (offset & 0xfffu)) % prg_size];
-    if (mapper == 228 || mapper == 107)
+    if (mapper == 228 || mapper == 107 || mapper == 62 || mapper == 519)
         return rom_prg[(ax_bank * 32768u + offset) % prg_size];
     if (family_address(mapper)) {
         if (mapper == 229 && ux_bank == 0u)
@@ -414,7 +415,9 @@ unsigned char mapped_prg(unsigned address)
             mapper == 15 || mapper == 77 || mapper == 241 || mapper == 148)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
         unsigned bank;
-        if (mapper == 180)
+        if (mapper == 92)
+            bank = address < 0xc000u ? 0u : ux_bank;
+        else if (mapper == 180)
             bank = address < 0xc000u ? 0u : ux_bank;
         else
             bank = address < 0xc000u ? ux_bank : prg_size / 16384u - 1u;
@@ -476,7 +479,7 @@ unsigned char mapped_chr(unsigned address)
     }
     if (mapper == 184)
         return rom_chr[(cn_bank * 4096u + (address & 0xfffu)) % chr_size];
-    if (family_pulse(mapper) || mapper == 228 || family_address(mapper) || family_low(mapper))
+    if (family_pulse(mapper) || mapper == 228 || mapper == 62 || mapper == 519 || family_address(mapper) || family_low(mapper))
         return rom_chr[(cn_bank * 8192u + address) % chr_size];
     if (mapper == 1 || mapper == 155)
         return rom_chr[((mmc1_chr & 0x1eu) * 4096u + address) % chr_size];
@@ -1016,6 +1019,20 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
         return 1;
     }
+    if (mapper == 62 || mapper == 519) {
+        if (address < 0x8000u) return -1;
+        if (mapper == 62) {
+            if ((address & 0x20u) || value > 3u) return -1;
+            ax_bank = (((address >> 8) & 63u) | (address & 64u)) >> 1;
+            cn_bank = ((address & 31u) << 2) | (value & 3u);
+        } else {
+            if ((address & 0x01c0u) || value >= 16u) return -1;
+            ax_bank = (address & 6u) >> 1;
+            cn_bank = value & 15u;
+        }
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
     if (mapper == 228) {
         if (address < 0x8000u || (address & 0x20u)) return -1;
         unsigned chip = (address >> 11) & 3u;
@@ -1050,7 +1067,14 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     else if (mapper == 2 || mapper == 71) ux_bank = value;
     else if (mapper == 3) cn_bank = value;
     else if (family_latch(mapper)) {
-        if (mapper == 232) {
+        if (mapper == 72 || mapper == 92) {
+            if ((value & 0x30u) || (value & 0xc0u) == 0xc0u) return -1;
+            if (!(jaleco_prev & 0x80u) && (value & 0x80u))
+                ux_bank = value & (mapper == 72 ? 7u : 15u);
+            if (!(jaleco_prev & 0x40u) && (value & 0x40u))
+                cn_bank = value & 15u;
+            jaleco_prev = value;
+        } else if (mapper == 232) {
             if (address < 0xc000u) {
                 if (value & ~24u) return -1;
                 quattro_outer = (value >> 3) & 3u;

@@ -27,7 +27,7 @@ def fixture_rom(mapper, prg_kib, chr_kib):
     prg = bytearray((i * 7 + (i >> 8) * 11 + (i >> 13) * 33 + 13 +
                      ((i >> 21) * 79 if mapper in (63, 228) else 0)) & 255
                     for i in range(prg_kib * 1024))
-    outer = mapper in (12, 37, 44, 45, 47, 49, 115, 116, 134, 176, 196, 225, 248, 255, 351, 366)
+    outer = mapper in (12, 37, 44, 45, 47, 49, 62, 115, 116, 134, 176, 196, 225, 248, 255, 351, 366)
     chr_data = bytearray((i * 5 + (i >> 8) * 17 +
                           (i >> 10) * 41 + 9 + ((i >> 18) * 53 if outer else 0)) & 255
                          for i in range(chr_kib * 1024))
@@ -1156,6 +1156,58 @@ class TestNesMapperBanks(unittest.TestCase):
                     expected += [0x8000 + i for i in range(c // 8)]
                 self.assertEqual([addr for addr, value, mode in writes], expected)
                 self.assertTrue(all(mode == 10 for addr, value, mode in writes))
+            os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(log))
+
+    def test_combined_multicart_and_jaleco_edge_latches(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c in ((62, 512, 256), (62, 2048, 1024),
+                             (519, 64, 32), (519, 128, 64), (519, 128, 128),
+                             (72, 128, 128), (92, 256, 128)):
+            name = "combined-jaleco-%d-%d-%d" % (mapper, p, c)
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, p, c, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:])
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            if mapper == 62:
+                expected = [(0x8000 + i * 512 + ((i & 32) << 1), 0, 10)
+                            for i in range(p // 32)]
+                expected += [(0x8000 + i // 4, i & 3, 10) for i in range(c // 8)]
+                self.assertEqual(writes, expected)
+            elif mapper == 519:
+                expected = [(0x8000 + i * 2, 0, 10) for i in range(p // 32)]
+                expected += [(0x8000, i, 10) for i in range(c // 8)]
+                self.assertEqual(writes, expected)
+            else:
+                expected = [0]
+                for i in range(p // 16):
+                    expected.extend([0x80 | i, i])
+                expected.append(0)
+                for i in range(c // 8):
+                    expected.extend([0x40 | i, i])
+                self.assertEqual([v for addr, v, mode in writes], expected)
+                self.assertTrue(all(addr >= 0x8000 and mode == 10
+                                    for addr, v, mode in writes))
             os.unlink(log)
             selection["parameters"]["battery"] = True
             job["output"] += ".blocked"

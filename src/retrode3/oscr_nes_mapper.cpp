@@ -237,6 +237,10 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {62, "Super 700-in-1", "multicart62", RegisterFamily::CombinedLatch, 512, 2048, 256, 1024},
+        {519, "EH8813A multicart", "eh8813a", RegisterFamily::CombinedLatch, 64, 128, 32, 128},
+        {72, "Jaleco JF-17", "jf17", RegisterFamily::Latch, 128, 128, 128, 128},
+        {92, "Jaleco JF-19", "jf19", RegisterFamily::Latch, 256, 256, 128, 128},
         {232, "Camerica BF9096 (Quattro)", "bf9096", RegisterFamily::Latch, 256, 256, 0, 0},
         {312, "Kaiser KS7013B", "ks7013b", RegisterFamily::LowLatch, 128, 128, 0, 0},
         {552, "Taito X1-017 (physical ROM order)", "x1017-physical", RegisterFamily::LowLatch, 128, 128, 128, 256},
@@ -292,6 +296,8 @@ unsigned family_submapper_mask(unsigned mapper)
 }
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
+    static const GeometryPair multi62[] = {{512, 256}, {1024, 512}, {2048, 1024}};
+    static const GeometryPair eh8813[] = {{64, 32}, {128, 64}, {128, 128}};
     static const GeometryPair ntdec[] = {{3072, 0}};
     static const GeometryPair fds42[] = {{128, 0}, {128, 128}};
     static const GeometryPair fds120[] = {{96, 0}};
@@ -303,6 +309,8 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 62: count = sizeof(multi62) / sizeof(multi62[0]); return multi62;
+    case 519: count = sizeof(eh8813) / sizeof(eh8813[0]); return eh8813;
     case 42: count = sizeof(fds42) / sizeof(fds42[0]); return fds42;
     case 120: count = sizeof(fds120) / sizeof(fds120[0]); return fds120;
     case 189: count = sizeof(txc189) / sizeof(txc189[0]); return txc189;
@@ -485,6 +493,7 @@ static bool latch_register_allowed(unsigned mapper, unsigned data)
     case 70: case 152: return (data & ~0x7fu) == 0;
     case 89: return (data & ~0xf7u) == 0;
     case 180: return data < 8u;
+    case 72: case 92: return (data & ~0xcfu) == 0u && (data & 0xc0u) != 0xc0u;
     case 232: return data <= 3u || (data <= 24u && !(data & 7u));
     case 34: case 96: return data < 4u;
     case 39: return data < 32u;
@@ -985,6 +994,31 @@ void generated_write(unsigned address, unsigned data, bool serial)
             case RegisterFamily::CyclicMmc3: case RegisterFamily::Mmc1:
             case RegisterFamily::PulseM2: unsupported(); break; // separate primitive
             case RegisterFamily::CombinedLatch:
+                // 62: both address and data select CHR; A14 and A6
+                // select the extended PRG bank, A5 stays in 32K mode.
+                if (c.mapper == 62u) {
+                    if (c.chr_phase) {
+                        if (address < 0x8000u || address > 0x801fu || data > 3u ||
+                            ((address & 31u) * 4u + data >= c.chr_kib / 8u))
+                            unsupported();
+                    } else {
+                        const unsigned bank = ((address & 0x3e00u) >> 9) |
+                                              ((address & 0x40u) >> 1);
+                        if (data || bank >= c.prg_kib / 32u ||
+                            address != 0x8000u + bank * 512u + ((bank & 32u) << 1))
+                            unsupported();
+                    }
+                    break;
+                }
+                // EH8813A: A1/A2 select a 32K PRG bank, D0-D3
+                // select CHR. Keep DIP read redirection (A6) off.
+                if (c.mapper == 519u) {
+                    if (c.chr_phase ? (address != 0x8000u || data >= c.chr_kib / 8u) :
+                        (data || address < 0x8000u || address > 0x8006u ||
+                         (address & 1u) || (address & 7u) / 2u >= c.prg_kib / 32u))
+                        unsupported();
+                    break;
+                }
                 // 228: A11/A12 select physical PRG chip, A6-A10 select
                 // PRG page, A0-A3 and D0-D1 select CHR. Preserve both
                 // parts of the upstream write. Never select absent chip 2.
@@ -1142,7 +1176,17 @@ void generated_write(unsigned address, unsigned data, bool serial)
                      (c.chr_phase ? data >= c.chr_kib / 8u :
                       (data & 3u) || data / 4u >= c.prg_kib / 16u))))
                     unsupported();
-                if (c.mapper == 232u) {
+                if (c.mapper == 72u || c.mapper == 92u) {
+                    // JF-17/19 latch on rising D7/D6 respectively.
+                    // Preserve upstream's assert/deassert pair; never
+                    // set both strobes or sound-control bits D4/D5.
+                    const unsigned strobe = c.chr_phase ? 0x40u : 0x80u;
+                    const unsigned bank = data & 15u;
+                    if (address != 0x8000u || (data & 0xc0u & ~strobe) ||
+                        bank >= (c.chr_phase ? c.chr_kib / 8u : c.prg_kib / 16u))
+                        unsupported();
+                    address = safe_register_address(0x8000u, static_cast<uint8_t>(data), c.io);
+                } else if (c.mapper == 232u) {
                     // Normal BF9096 wiring only: outer bits D4/D3 in
                     // the lower half, inner D1/D0 in the upper half.
                     // Preserve A14 when finding a conflict-free address.
