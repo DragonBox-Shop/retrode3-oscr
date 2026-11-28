@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {261, "NTDEC 810544-C-A1", "ntdec261", RegisterFamily::AddressLatch, 256, 256, 128, 128},
+        {319, "HP-898F / KD-7/9-E", "hp898f", RegisterFamily::LowLatch, 128, 128, 64, 64},
+        {470, "INX-007T-V01 (ROM read)", "aorom-outer470", RegisterFamily::LowLatch, 1024, 1024, 0, 0},
         {34, "BNROM (ROM read)", "bnrom34", RegisterFamily::Latch, 64, 128, 0, 0},
         {39, "Study and Game multicart", "multicart39", RegisterFamily::Latch, 1024, 1024, 0, 0},
         {96, "Oeka Kids", "oekakids96", RegisterFamily::Latch, 128, 128, 0, 0},
@@ -610,9 +613,17 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 {
     if (address < 0x8000u || address > 0xffffu) unsupported();
     if (c.mapper != 229u && c.mapper != 225u && c.mapper != 255u &&
-        c.mapper != 288u && data != 0u) unsupported();
+        c.mapper != 288u && c.mapper != 261u && data != 0u) unsupported();
     bool allowed = false;
     switch (c.mapper) {
+    case 261:
+        // A9-A7 and A5 select a 16 KiB PRG bank, A6=0
+        // selects NROM-128. A3-A0 select 8 KiB CHR.
+        allowed = c.chr_phase ?
+            (data < c.chr_kib / 8u && address == 0xf000u + data) :
+            (data < c.prg_kib / 16u &&
+             address == 0xf000u + ((data & 14u) << 6) + ((data & 1u) << 5));
+        break;
     case 213:
         // A1/A2 select a 32 KiB PRG bank, A3-A5 select CHR.
         allowed = c.chr_phase ? (address & ~0x38u) == 0x8000u :
@@ -703,8 +714,27 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 // of WRAM. Only the exact original ROM-bank ports are accepted.
 static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
+    // INX-007T-V01: outer bank in expansion space and AOROM
+    // inner latch in PRG space. No other data/command writes.
+    if (c.mapper == 470u && address == 0x8000u) {
+        if (c.chr_phase || data >= 8u) unsupported();
+        prg_register(safe_register_address(0x8000u, static_cast<uint8_t>(data), c.io),
+                     static_cast<uint8_t>(data));
+        c.cache_valid = false;
+        return;
+    }
     bool allowed = false;
     switch (c.mapper) {
+    case 319:
+        // A2 selects the PRG/CHR latch. PRG uses NROM-256
+        // (bit 6 set), no unrelated solder-pad or RAM access.
+        allowed = c.chr_phase ?
+            (address == 0x6000u && !(data & 15u) && (data >> 4) < c.chr_kib / 8u) :
+            (address == 0x6004u && data >= 0x40u && data <= 0x58u && !(data & 7u));
+        break;
+    case 470:
+        allowed = !c.chr_phase && address == 0x5000u && data < c.prg_kib / 256u;
+        break;
     case 50:
         allowed = !c.chr_phase && address == 0x4022u && data < 16u;
         break;

@@ -1,5 +1,32 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## NTDEC, HP-898F und Retro-Bit INX-007T (2026-11-28)
+
+- Drei weitere Mapper-IDs: 261, 319, 470. 131 von 195 Upstream-
+  PRG-Switch-IDs mit begrenzten Freigaben.
+- 261: 256/128 KiB PRG/CHR, Submapper 0, NTDEC 810544-C-A1.
+  NROM-128 per A9-A7/A5, CHR per A3-A0. Exakte Upstream-
+  Adressen, konfliktfreies ROM-Datenbyte statt ignoriertem
+  Datenoperand. Keine sonstigen Register.
+- 319: 128/64 KiB, Submapper 0, HP-898F/KD-7/9-E.
+  Ausschliesslich 6004=40/48/50/58 fuer NROM-256 und 6000
+  fuer CHR-Bank. Physische NES2-Reihenfolge statt alter UNIF-
+  Bankpermutation. Mehrere Eintraege im generierten Katalog.
+- 470: 1024 KiB PRG / 8 KiB CHR-RAM, Submapper 0.
+  INX-007T-V01, Battletoads-Double Dragon (Retro-Bit).
+  Outer-Latch 5000=0..3, AOROM innerer Latch 0..7
+  mit bestehender Buskonflikt-Vermeidung; keine Flash-
+  Kommandos oder RAM-Freigaben. Katalog bereits vorhanden,
+  Payload-CRC 55AB5439. Manueller NES2-Header 8 KiB CHR-RAM.
+- 3 Mock-Konfigurationen mit voller Payload, Banktrace,
+  schreibfreier Probe, NES2-Header und Batteriesperre.
+- Quellen: https://www.nesdev.org/wiki/NES_2.0_Mapper_261 ,
+  https://www.nesdev.org/wiki/NES_2.0_Mapper_319 ,
+  https://www.nesdev.org/wiki/NES_2.0_Mapper_470 .
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und physische Tests noch offen.
+
+
 ## BNROM, Study and Game und Oeka Kids (2026-11-28)
 
 - Drei weitere Mapper-IDs: 34, 39, 96. 128 von 195 Upstream-

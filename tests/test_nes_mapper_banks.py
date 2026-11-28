@@ -1163,6 +1163,57 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
 
+    def test_ntdec_hp898f_and_inx_outer_latches(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c in ((261, 256, 128), (319, 128, 64), (470, 1024, 0)):
+            name = "multicart-outer-%d" % mapper
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:])
+            self.assertEqual(actual[7] & 12, 8)
+            self.assertEqual(actual[8], mapper >> 8)
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            if mapper == 261:
+                expected = [0xf000 + ((i & 14) << 6) + ((i & 1) << 5)
+                            for i in range(p // 16)]
+                expected += [0xf000 + i for i in range(c // 8)]
+                self.assertEqual([addr for addr, value, mode in writes], expected)
+                self.assertTrue(all(mode == 10 for addr, value, mode in writes))
+            elif mapper == 319:
+                expected = [(0x6004, 0x40 | (i << 3), 10) for i in range(p // 32)]
+                expected += [(0x6000, i << 4, 10) for i in range(c // 8)]
+                self.assertEqual(writes, expected)
+            else:
+                self.assertEqual(actual[11], 7)
+                self.assertEqual(len(writes), 2 * (p // 32))
+                for i in range(p // 32):
+                    self.assertEqual(writes[2*i], (0x5000, i >> 3, 10))
+                    addr, value, mode = writes[2*i + 1]
+                    self.assertGreaterEqual(addr, 0x8000)
+                    self.assertEqual((value, mode), (i & 7, 10))
+            os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(log))
+
     def test_bnrom_study_and_oeka_latches(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
         for mapper, sub, p in ((34, 2, 64), (34, 2, 128),
