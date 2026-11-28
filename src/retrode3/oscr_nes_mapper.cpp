@@ -1697,14 +1697,10 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 if (c.mapper == 144u && (address < 0xffb0u || address > 0xffbfu ||
                     (c.chr_phase ? ((data & 15u) || (data >> 4) >= c.chr_kib / 8u) :
                      data >= c.prg_kib / 32u))) unsupported();
-                // BNROM shares an upstream case with NINA-001. The
-                // NINA register at $7FFD is not a BNROM bank latch;
-                // suppress it on the explicitly selected BNROM profile.
-                if (c.mapper == 34u && address == 0x7ffdu) {
-                    if (c.submapper != 2u || c.chr_phase ||
-                        data >= c.prg_kib / 32u) unsupported();
-                    return;
-                }
+                // The generator strips the NINA-001 write and delay
+                // from the shared BNROM case. Never accept $7FFD here:
+                // NINA-001 is not an approved layout.
+                if (c.mapper == 34u && c.submapper != 2u) unsupported();
                 if (c.mapper == 34u || c.mapper == 39u || c.mapper == 96u) {
                     if (c.chr_phase || address != 0x8000u ||
                         data >= c.prg_kib / 32u) unsupported();

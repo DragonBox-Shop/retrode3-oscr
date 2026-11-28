@@ -27,7 +27,9 @@ def fixture_rom(mapper, prg_kib, chr_kib):
     prg = bytearray((i * 7 + (i >> 8) * 11 + (i >> 13) * 33 + 13 +
                      ((i >> 21) * 79 if mapper in (63, 228) else 0)) & 255
                     for i in range(prg_kib * 1024))
-    outer = mapper in (12, 37, 44, 45, 46, 47, 49, 62, 115, 116, 134, 176, 196, 225, 246, 248, 255, 331, 351, 366)
+    outer = mapper in (12, 37, 44, 45, 46, 47, 49, 52, 62, 115, 116, 126,
+                       134, 176, 196, 225, 246, 248, 255, 315, 331, 351, 366,
+                       422, 534)
     chr_data = bytearray((i * 5 + (i >> 8) * 17 +
                           (i >> 10) * 41 + 9 + ((i >> 18) * 53 if outer else 0)) & 255
                          for i in range(chr_kib * 1024))
@@ -748,7 +750,7 @@ class TestNesMapperBanks(unittest.TestCase):
         for mapper, p, c in ((45, 256, 0), (45, 512, 512), (45, 1024, 1024),
                              (87, 16, 16), (87, 32, 32), (155, 128, 128),
                              (184, 32, 16), (184, 32, 32)):
-            name = "cyclic-%d-%d" % (mapper, p)
+            name = "cyclic-%d-%d-%d" % (mapper, p, c)
             selection = self.v3_override(p, c)
             selection["parameters"]["mapper"] = mapper
             output = os.path.join(self.temp.name, name + ".nes")
@@ -1224,7 +1226,7 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "result", events)
             with io.open(job["output"], "rb") as handle:
                 actual = handle.read()
-            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:])
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:], (mapper, p, c))
             with io.open(log, "r", encoding="utf-8") as handle:
                 writes = [tuple(int(v) for v in line.split()) for line in handle]
             if mapper == 43:
@@ -1692,7 +1694,7 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "result", (mapper, p, c, events))
             with io.open(output, "rb") as handle:
                 actual = handle.read()
-            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:])
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:], (mapper, p, c))
             with io.open(log, "r", encoding="utf-8") as handle:
                 writes = [tuple(int(v) for v in line.split()) for line in handle]
             expected = []

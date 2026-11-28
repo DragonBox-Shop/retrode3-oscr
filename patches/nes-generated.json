@@ -143,5 +143,15 @@
     "reason": "Mapper 165: CHR banks are 4 KiB, selected by raw value >> 2; raw zero selects RAM. Use nonzero alias 1 for ROM page zero and set both R2/R4 identically to survive FD/FE PPU latch transitions.",
     "before": "    case 165:  // 128K\n      banks = OSCR::Util::power<2>(NES_CHR);\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000, 0x02);\n        write_prg_byte(0x8001, i);\n        dumpBankCHR(0x1000, 0x2000);\n      }\n      break;",
     "after": "    case 165:  // 128K\n      banks = OSCR::Util::power<2>(NES_CHR);\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000, 0x02);\n        write_prg_byte(0x8001, i ? (i << 2) : 1);\n        write_prg_byte(0x8000, 0x04);\n        write_prg_byte(0x8001, i ? (i << 2) : 1);\n        dumpBankCHR(0x1000, 0x2000);\n      }\n      break;"
+  },
+  {
+    "reason": "Mapper 34: Linux only approves explicit BNROM submapper 2 with no CHR-ROM. Remove the NINA-001 register write and associated unsupported delay from the shared PRG loop; keep BNROM bank sequence and fail-closed NINA HAL.",
+    "before": "          if (NES_MAPPER == 34)\n          {\n            write_prg_byte(0x7FFD, i);  // NINA Bank select\n            delay(200);                 // NINA seems slow to switch banks\n          }\n\n",
+    "after": ""
+  },
+  {
+    "reason": "Mapper 214: CHR bank uses A0-A1, PRG uses A2-A3 (Mesen2 Mapper214.h). Correct only the CHR address operand; PRG loop retains shift by 2.",
+    "before": "    case 214:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000 | (i << 2), 0);\n        dumpBankCHR(0x0, 0x2000);\n      }\n      break;",
+    "after": "    case 214:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0x8000 | i, 0);\n        dumpBankCHR(0x0, 0x2000);\n      }\n      break;"
   }
 ]

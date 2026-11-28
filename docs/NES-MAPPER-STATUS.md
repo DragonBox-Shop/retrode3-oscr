@@ -1,5 +1,26 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Paketbuild-Regressionen (2026-11-28)
+
+- Buildserver: 62/67 Mapper-Tests bestanden. Fuenf Fehler
+  aus drei Ursachen korrigiert, erneuter Testlauf ausstehend.
+- 34 BNROM: gemeinsamer Upstream-PRG-Fall enthielt NINA-001
+  Write an 7FFD und delay(200). HAL hatte Write unterdrueckt,
+  aber delay war gesperrt. Minimaler Generatorpatch entfernt
+  beide fuer den ausschliesslich freigegebenen BNROM-Pfad.
+  NINA-001 weiter gesperrt, kein neuer WRAM-Zugriff.
+- 214: CHR A0-A1 statt PRG A2-A3, korrigierter CHR-Operand.
+  Mesen2 Mapper214.h und bestehendes unabhaengiges Mock-Modell
+  bestaetigen die Dekodierung; keine HAL-Freigabe erweitert.
+- 184: Dateinamen der zyklischen Tests um CHR-Groesse ergaenzt.
+- Python-Fixture fehlten 52/126/315/422/534 in der Liste der
+  Outer-MMC3-Mapper mit zusaetzlichem 256-KiB-CHR-Muster.
+  Nur Fixture korrigiert, keine Aenderung am Mock-Bankdecoder.
+  Payload- und Registertrace-Pruefungen unveraendert streng.
+- 31 Patch-Anker und exakte PRG/CHR-Labelreihenfolge geprueft.
+  Build/Mock-Lauf noch nicht wiederholt; Kernel/master unveraendert.
+
+
 ## FS303 Mapper 195 und Reset-Audit (2026-11-28)
 
 - 189 von 195 Upstream-PRG-Switch-Faellen (96,92 Prozent).
