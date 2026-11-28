@@ -119,13 +119,13 @@ unsigned outer_chr_bank(unsigned inner)
 }
 bool family_mmc3(unsigned m)
 {
-    return m == 64 || m == 76 || m == 88 || m == 95 || m == 118 ||
+    return m == 245 || m == 64 || m == 76 || m == 88 || m == 95 || m == 118 ||
            m == 119 || m == 154 || m == 158;
 }
 bool family_direct(unsigned m)
 {
     switch (m) {
-    case 185: case 399: case 104: case 122: case 142: case 272: case 396: case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
+    case 35: case 168: case 185: case 399: case 104: case 122: case 142: case 272: case 396: case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
     case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
@@ -381,6 +381,16 @@ unsigned char mapped_prg(unsigned address)
         return rom_prg[(bank * 8192u + (offset & 0x1fffu)) % prg_size];
     }
     if (mapper == 87 || mapper == 184 || mapper == 122 || mapper == 185) return rom_prg[offset % prg_size];
+    if (mapper == 168) {
+        const unsigned bank = address < 0xc000u ? ux_bank : 3u;
+        return rom_prg[(bank * 16384u + (address & 0x3fffu)) % prg_size];
+    }
+    if (mapper == 245) {
+        const unsigned outer = (family_chr[0] & 2u) << 5;
+        const unsigned bank = outer | (address < 0xa000u ? (mmc_prg_bank & 63u) :
+            (address < 0xc000u ? 0u : (address < 0xe000u ? 62u : 63u)));
+        return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
+    }
     if (mapper == 399) {
         const unsigned bank = address < 0xc000u ? ax_bank * 2u + ((address >> 13) & 1u) :
             (address >= 0xe000u ? prg_size / 8192u - 1u : 0u);
@@ -589,7 +599,7 @@ unsigned char mapped_chr(unsigned address)
         if (!namco_chr_rom && direct_chr[address >> 10] >= 0xe0u) return 0xffu;
         return rom_chr[(direct_chr[address >> 10] * 1024u + (address & 0x3ffu)) % chr_size];
     }
-    if (mapper == 90 || mapper == 209 || mapper == 211)
+    if (mapper == 35 || mapper == 90 || mapper == 209 || mapper == 211)
         return rom_chr[(direct_chr[0] * 8192u + address) % chr_size];
     if (family_latch(mapper))
         return rom_chr[(cn_bank * 8192u + address) % chr_size];
@@ -1401,7 +1411,11 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
                 direct_chr[0] &= 15u;
             else return -1;
             break;
-        case 90: case 209: case 211:
+        case 168:
+            if (address != 0x8000u || (value & 63u)) return -1;
+            ux_bank = value >> 6;
+            break;
+        case 35: case 90: case 209: case 211:
             if (address == 0xd000u && value == 2u) {}
             else if (address == 0xd003u && value == 0x20u) {}
             else if (address == 0x8000u && value < 64u) direct_prg[0] = value;
@@ -1529,6 +1543,14 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             else if (mmc_mode == 9 && value < 32u) mmc_prg_bank = value;
             else if (mmc_mode != 8 || value != 0) return -1;
         } else return -1;
+    } else if (mapper == 245) {
+        if (address == 0x8000u && (value == 0u || value == 1u || value == 6u))
+            mmc_mode = value;
+        else if (address == 0x8001u && mmc_mode <= 1u && (value == 0u || value == 2u))
+            family_chr[mmc_mode] = value;
+        else if (address == 0x8001u && mmc_mode == 6u && value < 64u && family_chr[0] == family_chr[1])
+            mmc_prg_bank = value;
+        else return -1;
     } else if (family_mmc3(mapper)) {
         if (address == 0x8000u && (value == 0 || value == 2 || value == 3 || value == 6))
             mmc_mode = value;

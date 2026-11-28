@@ -1,5 +1,35 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## J.Y. 35, RacerMate und Waixing F003 (2026-11-28)
+
+- Drei weitere Mapper-IDs: 35, 168, 245. 173 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 35: 512/256 KiB PRG/CHR-ROM, Submapper 0, J.Y.-ASIC
+  entsprechend Mapper 209; nur D000=2, D003=20,
+  8000/9000. 8 KiB NVRAM laut gepinntem Katalog.
+- 168: 64 KiB PRG, kein CHR-ROM, Submapper 0.
+  Nur 8000=00/40/80/C0, niemals C000-FFFF
+  (RAM-Schutz/IRQ). NES2-Header 32 KiB volatile und
+  32 KiB nichtfluechtige CHR-RAM (Factory-Jumper).
+  Modifizierte Jumper mit 64 KiB NVRAM nicht gesondert erkannt.
+- 245: 512/1024 KiB PRG, 8 KiB CHR-RAM, Submapper 0.
+  A001-Schreibzugriff unterdrueckt; MMC3 R0/R1 steuern
+  PRG A19, beide auf denselben Wert gesetzt; R6 waehlt
+  8 KiB ROM-Bank. Keine WRAM-Zugriffe. PPU-Adresszustand
+  und physisches Timing am Modul pruefen.
+- Gezielt erweiterte Battery-ROM-only-Ausnahme fuer
+  diese drei Geometrien. Andere Batterie-Fingerprints
+  weiterhin blockiert. Keine SRAM/CHR-RAM-Dumps oder Writes.
+- Vier Mock-Konfigurationen inkl. exakter Registertraces,
+  Batterie-Metadaten und negativer Layouttests.
+- Referenzen: NESdev INES Mapper 035, 168, 245;
+  Mesen2 MMC3_245.h. 252/253 bleiben offen (Referenzen
+  widersprechen sich hinsichtlich CHR-RAM-Umschaltung,
+  FCEUmm beschreibt PPU-Writes als Trigger).
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## TXC 36, CNROM 185 und Star Versus 399 (2026-11-28)
 
 - Drei weitere Mapper-IDs: 36, 185, 399. 170 von 195

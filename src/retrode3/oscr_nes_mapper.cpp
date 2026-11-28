@@ -182,6 +182,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {153, "Bandai LZ93D50 + WRAM (ROM only)", "bandai153", RegisterFamily::Bandai, 512, 512, 0, 0},
         {159, "Bandai LZ93D50 + X24C01 (ROM only)", "bandai159", RegisterFamily::Bandai, 128, 256, 128, 256},
         {157, "Bandai Datach (ROM read)", "datach", RegisterFamily::Bandai, 256, 256, 0, 0},
+        {35, "J.Y. Company ASIC with WRAM", "jy-asic", RegisterFamily::Direct, 512, 512, 256, 256},
+        {168, "RacerMate Challenge II (ROM only)", "racermate168", RegisterFamily::Direct, 64, 64, 0, 0},
+        {245, "Waixing F003 (ROM only)", "waixing245", RegisterFamily::Mmc3, 512, 1024, 0, 0},
         {209, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {211, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {126, "TEC9719 (swapped CHR lines)", "tec9719-126", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
@@ -485,11 +488,12 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
 {
     // J.Y. ASIC: upstream selects 8 KiB PRG and CHR windows.
     // These profiles fit inside a single 512 KiB outer bank.
-    if (mapper == 90u || mapper == 209u || mapper == 211u)
+    if (mapper == 35u || mapper == 90u || mapper == 209u || mapper == 211u)
         return (address == 0xd000u && data == 2u) ||
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {168, 0x8000, 0, 192},
         {185, 0x8000, 0, 0}, {399, 0xe001, 0, 7},
         {104, 0x8000, 0, 4}, {104, 0xc000, 0, 15},
         {122, 0x8000, 0, 7},
@@ -1259,6 +1263,29 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 return;
             case RegisterFamily::OuterMmc3: unsupported(); break; // handled above
             case RegisterFamily::Mmc3:
+                if (c.mapper == 245u) {
+                    // A12 is grounded; use both 2 KiB CHR selectors
+                    // so the PRG A19 output does not depend on PPU A11.
+                    // Keep the RAM enable and all RAM addresses untouched.
+                    if (c.chr_phase) unsupported();
+                    if (address == 0xa001u && data == 0x80u) return;
+                    if (address == 0x8000u && (data == 0u || data == 6u)) {
+                        c.register_select = data;
+                    } else if (address == 0x8001u && c.register_select == 0u &&
+                               (data == 0u || (data == 0xffu && c.prg_kib == 1024u))) {
+                        const uint8_t outer_bit = data ? 2u : 0u;
+                        prg_register(0x8001u, outer_bit);
+                        prg_register(0x8000u, 1u);
+                        prg_register(0x8001u, outer_bit);
+                        c.register_select = 0xffu;
+                        c.cache_valid = false;
+                        return;
+                    } else if (address == 0x8001u && c.register_select == 6u &&
+                               data < c.prg_kib / 8u) {
+                        data &= 63u;
+                    } else unsupported();
+                    break;
+                }
                 if (address == 0xa001u && data == 0x80u) return;
                 if (address == 0x8000u) {
                     if (data != 0u && data != 2u && data != 3u && data != 6u)
@@ -1274,6 +1301,11 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
                 if ((c.mapper == 40u || c.mapper == 97u || c.mapper == 142u ||
                      c.mapper == 396u) && c.chr_phase) unsupported();
+                if (c.mapper == 168u && (c.chr_phase || (data & 63u)))
+                    unsupported(); // only PRG bank bits, never the protection/IRQ port
+                if (c.mapper == 35u && ((address == 0x8000u && c.chr_phase) ||
+                    (address == 0x9000u && (!c.chr_phase || data >= c.chr_kib / 8u))))
+                    unsupported();
                 if (c.mapper == 399u && (c.chr_phase || c.submapper != 1u))
                     unsupported();
                 if (c.mapper == 185u) {
