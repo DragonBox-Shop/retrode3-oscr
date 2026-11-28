@@ -20,7 +20,7 @@ bool family_pulse(unsigned m)
 unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
-    return m == 236 || m == 290 || m == 227 || m == 286 || m == 261 || m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
+    return m == 380 || m == 236 || m == 290 || m == 227 || m == 286 || m == 261 || m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
 }
 bool family_low(unsigned m)
 {
@@ -38,6 +38,7 @@ unsigned fs305_outer = 0u, fs305_inner = 0u;
 unsigned asic162_outer = 0u, asic162_inner = 0u;
 unsigned asic162_mode = 0u;
 unsigned realtec_outer = 0u, realtec_inner = 0u;
+unsigned multicart396_outer = 0u, multicart396_inner = 0u;
 unsigned ntd03_prg = 0u; bool ntd03_nrom128 = false;
 unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
@@ -101,7 +102,7 @@ bool family_mmc3(unsigned m)
 bool family_direct(unsigned m)
 {
     switch (m) {
-    case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
+    case 142: case 272: case 396: case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
     case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
@@ -392,6 +393,10 @@ unsigned char mapped_prg(unsigned address)
         unsigned bank = address < 0xa000u ? direct_prg[0] :
             (address >= 0xe000u ? prg_size / 8192u - 1u : (address >> 13) & 3u);
         return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
+    }
+    if (mapper == 396) {
+        unsigned bank = multicart396_outer * 8u + (address < 0xc000u ? multicart396_inner : 7u);
+        return rom_prg[(bank * 16384u + (offset & 0x3fffu)) % prg_size];
     }
     if (mapper == 97)
         return rom_prg[((address < 0xc000u ? 15u : ux_bank) * 16384u +
@@ -885,6 +890,10 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         // address or a nonmatching data value cannot pass this bus.
         if (address < 0x8000u || mapped_prg(address) != value) return -1;
         switch (mapper) {
+        case 380:
+            if ((address & 0x301u) != 0x201u) return -1;
+            ux_bank = (address >> 2) & 31u;
+            break;
         case 236:
             if (address < 0xc000u) {
                 if (chr_size) cn_bank = address & 15u;
@@ -1232,6 +1241,26 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     else if (family_direct(mapper)) {
         switch (mapper) {
+        case 142:
+            if (address == 0xe000u && value == 1u) kaiser_selected = value;
+            else if (address == 0xf000u && kaiser_selected == 1u && value < 16u)
+                direct_prg[0] = value;
+            else return -1;
+            break;
+        case 272:
+            if (address == 0x8000u && value < 16u) direct_prg[0] = value;
+            else if (address == 0xb000u && value < 16u)
+                direct_chr[0] = (direct_chr[0] & 240u) | value;
+            else if (address == 0xb001u && value < 8u)
+                direct_chr[0] = (direct_chr[0] & 15u) | (value << 4);
+            else return -1;
+            break;
+        case 396:
+            if (mapped_prg(address) != value) return -1;
+            if ((address & 0xe000u) == 0xa000u && value < 2u) multicart396_outer = value;
+            else if ((address & 0xe000u) == 0x8000u && value < 8u) multicart396_inner = value;
+            else return -1;
+            break;
         case 97:
             if (address != 0x8000u || value >= 16u) return -1;
             ux_bank = value;

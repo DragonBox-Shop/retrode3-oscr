@@ -68,5 +68,10 @@
     "reason": "Mapper 290 BMC-NTD-03: A7 selects NROM-128; without it CPU A14 overrides the odd/even bank selection. Add A7 to read each 16 KiB bank once (NESdev mapper 290).",
     "before": "write_prg_byte(0x8000 | ((i << 10) & 0x7800) | ((i << 6) & 0x40), i);",
     "after": "write_prg_byte(0x8080 | ((i << 10) & 0x7800) | ((i << 6) & 0x40), i);"
+  },
+  {
+    "reason": "Mapper 142 KS202: all ROM banks are available in the $8000 8 KiB window. Avoid the disputed $6000 ROM/RAM mapping across KS202 boards, preserve sequential bank order (NESdev mapper 142, Mesen2 Kaiser202.h).",
+    "before": "      case 142:\n        banks = OSCR::Util::power<2>(NES_PRG) * 2;\n        base = 0x6000;  // 4x 8k switchable PRG ROM banks at $6000-$DFFF\n        for (size_t i = 0; i < banks; i += 4) {\n          write_prg_byte(0xE000, 4);  // Select 8 KB PRG bank at CPU $6000-$7FFF\n          write_prg_byte(0xF000, i);\n          write_prg_byte(0xE000, 1);  // Select 8 KB PRG bank at CPU $8000-$9FFF\n          write_prg_byte(0xF000, i + 1);\n          write_prg_byte(0xE000, 2);  // Select 8 KB PRG bank at CPU $A000-$BFFF\n          write_prg_byte(0xF000, i + 2);\n          write_prg_byte(0xE000, 3);  // Select 8 KB PRG bank at CPU $C000-$DFFF\n          write_prg_byte(0xF000, i + 3);\n          dumpBankPRG(0x0, 0x8000, base);\n        }\n        break;",
+    "after": "      case 142:\n        banks = OSCR::Util::power<2>(NES_PRG) * 2;\n        for (size_t i = 0; i < banks; i++) {\n          write_prg_byte(0xE000, 1);\n          write_prg_byte(0xF000, i);\n          dumpBankPRG(0x0, 0x2000, base);\n        }\n        break;"
   }
 ]

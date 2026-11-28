@@ -237,6 +237,10 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {142, "Kaiser KS7032", "ks7032", RegisterFamily::Direct, 128, 128, 0, 0},
+        {272, "VRC/PAL bootleg", "vrc-pal272", RegisterFamily::Direct, 128, 128, 128, 128},
+        {380, "970630C multicart", "multicart380", RegisterFamily::AddressLatch, 512, 512, 0, 0},
+        {396, "YY850437C multicart", "multicart396", RegisterFamily::Direct, 256, 256, 0, 0},
         {55, "Mario1 Malee 2 (fixed ROM)", "malee2", RegisterFamily::Direct, 48, 48, 8, 8},
         {236, "Realtec 8031/8155/8099/8106", "realtec236", RegisterFamily::AddressLatch, 128, 512, 0, 128},
         {290, "Asder NTD-03", "ntd03", RegisterFamily::AddressLatch, 128, 512, 64, 256},
@@ -296,6 +300,7 @@ const FamilyProfile *family_profile(unsigned mapper)
 unsigned family_submapper_mask(unsigned mapper)
 {
     switch (mapper) {
+    case 396: return 3u; // standard and YY850437C, same bank register decoding.
     case 34: return 1u << 2; // explicit BNROM, not NINA-001.
     case 196: return (1u << 1) | (1u << 2); // physical A1/A2 wiring, normal PRG banking only.
     case 242: return 1u << 1; // ET-113 two-chip board only.
@@ -467,6 +472,10 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {142, 0xe000, 1, 1}, {142, 0xf000, 0, 15},
+        {272, 0x8000, 0, 15}, {272, 0x9002, 0, 0}, {272, 0x9004, 0, 0},
+        {272, 0xb000, 0, 15}, {272, 0xb001, 0, 7},
+        {396, 0xa000, 0, 1}, {396, 0x8000, 0, 7},
         {97, 0x8000, 0, 15},
         {40, 0xffff, 0, 7},
         {42, 0xe000, 0, 11}, {42, 0x8000, 0, 15},
@@ -653,6 +662,11 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
         c.mapper != 288u && c.mapper != 261u && c.mapper != 286u && c.mapper != 290u && data != 0u) unsupported();
     bool allowed = false;
     switch (c.mapper) {
+    case 380:
+        // NROM-128 mode, A8 clear (DIP read redirection disabled).
+        allowed = !c.chr_phase && address >= 0xf201u && address <= 0xf27du &&
+                  (address & 3u) == 1u;
+        break;
     case 236:
         // Realtec: lower latch selects CHR (ROM boards) or upper
         // PRG bits (RAM board). Upper latch in NROM-128 mode only.
@@ -1182,7 +1196,29 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 break;
             case RegisterFamily::Direct:
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
-                if ((c.mapper == 40u || c.mapper == 97u) && c.chr_phase) unsupported();
+                if ((c.mapper == 40u || c.mapper == 97u || c.mapper == 142u ||
+                     c.mapper == 396u) && c.chr_phase) unsupported();
+                if (c.mapper == 142u) {
+                    if (address == 0xe000u) c.register_select = data;
+                    else if (c.register_select != 1u) unsupported();
+                }
+                if (c.mapper == 272u) {
+                    // This VRC/PAL board has no PRG swap mode. The two
+                    // original initialization writes only affect mirroring.
+                    if (address == 0x9002u || address == 0x9004u) {
+                        if (c.chr_phase) unsupported();
+                        return;
+                    }
+                    if (address == 0xb000u || address == 0xb001u) {
+                        if (!c.chr_phase) unsupported();
+                    } else if (c.chr_phase && data != 15u) unsupported();
+                }
+                if (c.mapper == 396u) {
+                    // Keep the decoded A13-A15 register window if the
+                    // discrete board drives the ROM during writes.
+                    address = safe_register_address(0x8000u, static_cast<uint8_t>(data),
+                        c.io, 0xe000u, address);
+                }
                 if (c.mapper == 42u && address != (c.chr_phase ? 0x8000u : 0xe000u))
                     unsupported();
                 if (c.mapper == 67u && !c.chr_phase) unsupported();

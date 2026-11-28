@@ -1,5 +1,33 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## KS7032, VRC/PAL und weitere Multicarts (2026-11-28)
+
+- Vier weitere Mapper-IDs: 142, 272, 380, 396. 158 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 142: 128 KiB PRG/CHR-RAM, Submapper 0. KS202-Register
+  E000=1/F000=0..15. Generatorpatch nutzt nur das eindeutige
+  8000-ROM-Fenster, statt die strittige 6000-ROM/RAM-
+  Dekodierung zu benutzen. Keine IRQ-/RAM-Register.
+- 272: 128/128 KiB PRG/CHR, Submapper 0. VRC/PAL mit
+  B000/B001-Nibbles; keine PRG-Swap-Logik. Unnoetige
+  9002/9004-Mirroring-Initialisierung unterdrueckt.
+- 380: 512 KiB PRG/CHR-RAM, Submapper 0, 970630C.
+  F201-F27D NROM-128, A8=0 (keine DIP-Leseumleitung).
+- 396: 256 KiB PRG/CHR-RAM, Submapper 0/1. Outer A000,
+  Inner 8000, konfliktfreie Adresse im jeweiligen 8-KiB-
+  Dekodierfenster. Andere Submapper gesperrt.
+- Fuenf neue Mock-Konfigurationen. Veraltete feste
+  Capability-Referenzliste auf alle 158 Profile aktualisiert.
+- Referenzen: https://www.nesdev.org/wiki/INES_Mapper_142 ,
+  FCEUmm src/boards/272.c, 380.c, 396.c.
+- 399 bleibt offen: Upstream E001 ist in dokumentiertem
+  Submapper 0 ein IRQ-Register, nicht PRG-Bankwahl; die
+  Submapper-1-Verdrahtung muss separat qualifiziert werden.
+- Sanni-Original, Generator selbst und Kernel unveraendert.
+  Ein Generatorpatch, eindeutiger Quelltextanker geprueft.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## Malee 2, Realtec und Asder NTD-03 (2026-11-28)
 
 - Drei weitere Mapper-IDs: 55, 236, 290. 154 von 195
