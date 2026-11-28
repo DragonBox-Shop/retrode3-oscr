@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <map>
+#include <vector>
 
 namespace {
 int fail(char *error, size_t capacity, char const *reason)
@@ -477,6 +478,67 @@ int payload_write(void *context, const void *data, size_t count)
     }
     return 0;
 }
+struct ResetCapture {
+    const retrode3_host_io_v1 *host;
+    std::vector<unsigned char> data;
+    std::size_t limit;
+};
+int reset_capture_write(void *context, const void *bytes, size_t count)
+{
+    ResetCapture &capture = *static_cast<ResetCapture *>(context);
+    if (!bytes || capture.host->cancelled(capture.host->context) ||
+        count > capture.limit - capture.data.size()) return -1;
+    const unsigned char *p = static_cast<const unsigned char *>(bytes);
+    capture.data.insert(capture.data.end(), p, p + count);
+    return 0;
+}
+void canonical_reset60(ResetCapture const &capture, unsigned prg, unsigned chr,
+                       unsigned submapper, PayloadSink &sink)
+{
+    const unsigned banks = prg / 16u;
+    const std::size_t prg_bytes = prg * 1024u;
+    if (capture.data.size() != capture.limit || banks < 2u ||
+        banks > 4u || chr != banks * 8u)
+        throw std::runtime_error("NES reset multicart incomplete capture");
+    // Match the complete paired PRG/CHR rotation against the pinned
+    // catalog. An unknown phase or missing transition must not publish
+    // a guessed order as a successful ROM.
+    std::vector<unsigned char> candidate;
+    candidate.reserve(capture.limit);
+    std::vector<unsigned char> matched;
+    for (unsigned shift = 0; shift < banks; ++shift) {
+        candidate.clear();
+        for (unsigned phase = 0; phase < 2u; ++phase) {
+            const std::size_t base = phase ? prg_bytes : 0u;
+            const std::size_t stride = phase ? 8192u : 16384u;
+            for (unsigned i = 0; i < banks; ++i) {
+                const std::size_t start = base + ((shift + i) % banks) * stride;
+                candidate.insert(candidate.end(), capture.data.begin() + start,
+                                 capture.data.begin() + start + stride);
+            }
+        }
+        std::uint32_t crc = 0xffffffffu;
+        for (std::size_t i = 0; i < candidate.size(); ++i) {
+            crc ^= candidate[i];
+            for (unsigned bit = 0; bit < 8u; ++bit)
+                crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
+        }
+        for (std::size_t i = 0; i < banked_all_count(); ++i) {
+            if (banked_mapper(i) != 60u) continue;
+            const retrode3::nesstage1::Mmc1Record &r = banked_record(i);
+            if (r.prg_bytes_kib != prg || r.chr_bytes_kib != chr ||
+                r.submapper != submapper || r.payload_crc32 != ~crc) continue;
+            if (!matched.empty() && matched != candidate)
+                throw std::runtime_error("NES reset multicart ambiguous canonical order");
+            matched = candidate;
+        }
+    }
+    if (matched.empty())
+        throw std::runtime_error("NES reset multicart: no catalog CRC matches any bank rotation");
+    for (std::size_t i = 0; i < matched.size(); i += 512u)
+        if (payload_write(&sink, &matched[i], 512u))
+            throw std::runtime_error("NES reset multicart output rejected or cancelled");
+}
 const retrode3::nesstage1::NromRecord *find_record(char const *id)
 {
     char idbuf[32];
@@ -666,7 +728,16 @@ int read_rom_v2(retrode3_probe_v2 const *probe,
                 probe->candidates[0].read_supported &&
                 probe->candidates[0].mapper == 268u &&
                 probe->candidates[0].payload_crc32 == 0x1BE6552Cu;
-            retrode3::nesmapper::dump(mapper, submapper, prg, chr, io, smd_no_prg_ram);
+            if (mapper == 60u) {
+                ResetCapture capture = {io, {}, (prg + chr) * 1024u};
+                capture.data.reserve(capture.limit);
+                OSCR::Storage::Shared::setHostSink(reset_capture_write, &capture);
+                retrode3::nesmapper::dump(mapper, submapper, prg, chr, io, false);
+                OSCR::Storage::Shared::setHostSink(payload_write, &sink);
+                canonical_reset60(capture, prg, chr, submapper, sink);
+            } else {
+                retrode3::nesmapper::dump(mapper, submapper, prg, chr, io, smd_no_prg_ram);
+            }
         }
         result->payload_crc32 = ~sink.crc;
 

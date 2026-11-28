@@ -82,6 +82,75 @@ class TestNesMapperBanks(unittest.TestCase):
                     "chr_kib": chr_size, "mirroring": "horizontal",
                     "battery": False}}
 
+    def test_reset60_canonical_crc_and_missing_reset(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        selection = self.v3_override(64, 32)
+        selection["parameters"]["mapper"] = 60
+        expected = bytearray(fixture_rom(60, 64, 32))
+        expected[-4:] = bytes(bytearray([225,154,19,126]))
+        for start in range(4):
+            name = "reset60-%d" % start
+            output = os.path.join(self.temp.name, name + ".nes")
+            writes = output + ".writes"
+            resets = output + ".resets"
+            env = {"RETRODE_MOCK_NES_PRG_KIB": "64",
+                   "RETRODE_MOCK_NES_CHR_KIB": "32",
+                   "RETRODE_MOCK_NES_RESET_START": str(start),
+                   "RETRODE_MOCK_NES_RESET_CATALOG_CRC": "1",
+                   "RETRODE_MOCK_NES_WRITELOG": writes,
+                   "RETRODE_MOCK_NES_RESETLOG": resets}
+            events = self.run_cli(60, [{"command": "probe", "core": "nes",
+                                        "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(writes))
+            self.assertFalse(os.path.exists(resets))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(60, [job], env)
+            self.assertEqual(events[-1]["event"], "result", events)
+            with io.open(output, "rb") as handle:
+                self.assertEqual(handle.read()[16:], bytes(expected[16:]))
+            self.assertFalse(os.path.exists(writes))
+            with io.open(resets, "r", encoding="utf-8") as handle:
+                states = [int(line.split()[1]) for line in handle]
+            self.assertEqual(states, [(start + i) % 4 for i in range(1, 9)])
+        for flag in ("RETRODE_MOCK_NES_RESET_UNAVAILABLE",
+                     "RETRODE_MOCK_NES_RESET_STUCK"):
+            job["output"] = output + flag
+            events = self.run_cli(60, [job], dict(env, **{flag: "1"}))
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(job["output"]))
+
+    def test_reset233_two_chips_and_signature_guard(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        selection = self.v3_override(1024, 0)
+        selection["parameters"]["mapper"] = 233
+        expected = bytearray(fixture_rom(233, 1024, 0))
+        expected[17] = 0
+        expected[16 + 512 * 1024 + 1] = 0xef
+        for start in (0, 1):
+            name = "reset233-%d" % start
+            output = os.path.join(self.temp.name, name + ".nes")
+            resets = output + ".resets"
+            env = {"RETRODE_MOCK_NES_PRG_KIB": "1024",
+                   "RETRODE_MOCK_NES_CHR_KIB": "0",
+                   "RETRODE_MOCK_NES_RESET_START": str(start),
+                   "RETRODE_MOCK_NES_RESETLOG": resets}
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(233, [job], env)
+            self.assertEqual(events[-1]["event"], "result", events)
+            with io.open(output, "rb") as handle:
+                self.assertEqual(handle.read()[16:], bytes(expected[16:]))
+            with io.open(resets, "r", encoding="utf-8") as handle:
+                states = [int(line.split()[1]) for line in handle]
+            self.assertEqual(states, [0, 1, 0] if start else [1, 0])
+        job["output"] += ".blocked"
+        events = self.run_cli(233, [job],
+                              dict(env, RETRODE_MOCK_NES_RESET_BAD_SIGNATURE="1"))
+        self.assertEqual(events[-1]["event"], "error", events)
+        self.assertFalse(os.path.exists(job["output"]))
+
     def test_v3_rad_racer_pal_is_not_highway_star_japan(self):
         # Actual PAL PRG CRC 654F4E90 from NES-SGROM and real hardware.
         # First 512 bytes intentionally have Sanni's Highway Star CRC.
@@ -258,7 +327,7 @@ class TestNesMapperBanks(unittest.TestCase):
         schema = cap["selection_schema"]
         field = next(f for f in schema["fields"] if f["id"] == "mapper")
         self.assertEqual(set(v["value"] for v in field["values"]
-                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52, 55, 56, 57, 58, 59, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 75, 76, 77, 78, 79, 80, 82, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 104, 105, 107, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 122, 125, 126, 134, 140, 142, 144, 146, 148, 152, 153, 154, 155, 157, 158, 159, 162, 163, 165, 168, 174, 175, 176, 177, 178, 180, 182, 184, 185, 189, 195, 196, 200, 201, 202, 203, 206, 207, 209, 210, 211, 212, 213, 214, 221, 224, 225, 226, 227, 228, 229, 232, 235, 236, 237, 240, 241, 242, 245, 246, 248, 255, 261, 268, 272, 286, 288, 289, 290, 312, 314, 315, 319, 331, 332, 351, 366, 380, 396, 399, 422, 446, 470, 519, 532, 534, 552})
+                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 75, 76, 77, 78, 79, 80, 82, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 104, 105, 107, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 122, 125, 126, 134, 140, 142, 144, 146, 148, 152, 153, 154, 155, 157, 158, 159, 162, 163, 165, 168, 174, 175, 176, 177, 178, 180, 182, 184, 185, 189, 195, 196, 200, 201, 202, 203, 206, 207, 209, 210, 211, 212, 213, 214, 221, 224, 225, 226, 227, 228, 229, 232, 233, 235, 236, 237, 240, 241, 242, 245, 246, 248, 255, 261, 268, 272, 286, 288, 289, 290, 312, 314, 315, 319, 331, 332, 351, 366, 380, 396, 399, 422, 446, 470, 519, 532, 534, 552})
 
     def test_bank_order_and_crc_for_mappers_2_3_4_7(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))

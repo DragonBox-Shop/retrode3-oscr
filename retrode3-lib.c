@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 
 #if 0
 #define DEBUG(FORMAT, ...) fprintf(stderr, "%s %d: " FORMAT "\n", __PRETTY_FUNCTION__, __LINE__, ##__VA_ARGS__)
@@ -158,6 +159,14 @@ int nes_close(void)
 	}
 	nes_fd = -1;
 	return 0;
+}
+
+int nes_soft_reset(void)
+{
+	if (nes_open() < 0)
+		return -1;
+	/* Native ioctl encoding, identical to retrode3_nes_ioctl.h. */
+	return ioctl(nes_fd, _IO('R', 0xf4), 0);
 }
 
 int nes_read(uint16_t addr, void *buf, uint16_t size, int mode)

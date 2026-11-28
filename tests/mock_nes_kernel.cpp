@@ -10,6 +10,7 @@ namespace {
 unsigned char prg[32768], chr[8192];
 unsigned prg_size = 16384, chr_size = 8192;
 unsigned mapper = 0, ux_bank = 0, cn_bank = 0, ax_bank = 0;
+unsigned reset_bank = 0, reset_calls = 0;
 unsigned mmc_mode = 0, mmc_prg_bank = 0, mmc_chr_bank = 0;
 unsigned family_chr[8] = {};
 bool wx165_fe = true, wx165_wram_disabled = false;
@@ -151,7 +152,7 @@ bool family_new(unsigned m)
 {
     return family_pulse(m) || family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
            family_direct(m) || family_latch(m) || m == 28 ||
-           m == 5 || m == 16 || m == 19 || m == 532 || m == 105 || m == 155 || m == 153 || m == 159 || m == 157 || m == 228 || m == 62 || m == 519;
+           m == 5 || m == 16 || m == 19 || m == 60 || m == 233 || m == 532 || m == 105 || m == 155 || m == 153 || m == 159 || m == 157 || m == 228 || m == 62 || m == 519;
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
 unsigned kaiser_selected = 0xffu;
@@ -227,6 +228,22 @@ void init()
         rom_chr.resize(chr_size);
         for (unsigned i = 0; i < prg_size; ++i) rom_prg[i] = pattern_prg(i);
         for (unsigned i = 0; i < chr_size; ++i) rom_chr[i] = pattern_chr(i);
+        if (mapper == 60 || mapper == 233) {
+            const char *initial = std::getenv("RETRODE_MOCK_NES_RESET_START");
+            if (initial) reset_bank = static_cast<unsigned>(std::atoi(initial));
+        }
+        if (mapper == 60 && prg_size == 65536u && chr_size == 32768u &&
+            std::getenv("RETRODE_MOCK_NES_RESET_CATALOG_CRC")) {
+            // Synthetic test data with catalog payload CRC F07CD6DE.
+            const unsigned char fix[] = {0xe1, 0x9a, 0x13, 0x7e};
+            std::memcpy(&rom_chr[chr_size - 4], fix, sizeof(fix));
+        }
+        if (mapper == 233 && prg_size == 1024u * 1024u) {
+            rom_prg[1] = 0;
+            rom_prg[512u * 1024u + 1u] = 0xef;
+            if (std::getenv("RETRODE_MOCK_NES_RESET_BAD_SIGNATURE"))
+                rom_prg[512u * 1024u + 1u] = 0xab;
+        }
         if (mapper == 1 && prg_size >= 32768u &&
             std::getenv("RETRODE_MOCK_NES_DRMARIO_PROBE")) {
             // 508 zero bytes + CRC32 patch = 0x6607DBDA, the pinned
@@ -363,6 +380,11 @@ void init()
 }
 unsigned char mapped_prg(unsigned address)
 {
+    if (mapper == 60)
+        return rom_prg[(reset_bank * 16384u + (address & 0x3fffu)) % prg_size];
+    if (mapper == 233)
+        return rom_prg[(reset_bank * 524288u + ax_bank * 32768u +
+                        (address & 0x7fffu)) % prg_size];
     if (mapper == 224) {
         // Independent KT-008 mapping: D2 of R0 is PRG A19 for the
         // approved 1 MiB geometry, low six bits from MMC3 R6.
@@ -642,6 +664,8 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 60)
+        return rom_chr[(reset_bank * 8192u + (address & 0x1fffu)) % chr_size];
     if (mapper == 195 && address >= 0x1000u && address < 0x1400u) {
         const unsigned bank = family_chr[2];
         // Documented power-on mapping: banks 28-2B are RAM.
@@ -818,6 +842,16 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
 {
     init();
     if (!buf || size != 1) return -1;
+    if (mapper == 60) return -1; // no CPU register write is valid
+    if (mapper == 233) {
+        const unsigned value = *static_cast<unsigned char *>(buf);
+        if (mode != NES_MODE_PRG || address < 0x8000u ||
+            value >= 32u || (value & 1u) || mapped_prg(address) != value ||
+            std::getenv("RETRODE_MOCK_NES_WRITE_FAIL")) return -1;
+        ax_bank = value / 2u;
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
     if (mapper == 195 && mode == NES_MODE_CHR) {
         const unsigned value = *static_cast<unsigned char *>(buf);
         if (!fs303_wram_disabled || family_chr[2] != 0xcau ||
@@ -1767,6 +1801,18 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     else if (mapper == 66) { ax_bank = (value >> 4) & 3u; cn_bank = value & 3u; }
     else return -1;
     return 1;
+}
+extern "C" int nes_soft_reset(void)
+{
+    init();
+    if (mapper != 60 && mapper != 233) return -1;
+    if (std::getenv("RETRODE_MOCK_NES_RESET_UNAVAILABLE")) return -1;
+    ++reset_calls;
+    if (!std::getenv("RETRODE_MOCK_NES_RESET_STUCK"))
+        reset_bank = (reset_bank + 1u) % (mapper == 60 ? prg_size / 16384u : 2u);
+    ax_bank = 0;
+    record_log("RETRODE_MOCK_NES_RESETLOG", reset_calls, reset_bank, 0);
+    return 0;
 }
 extern "C" int nes_close(void) { return 0; }
 extern "C" int md_read(std::uint32_t, void *, std::uint32_t, int) { return -1; }

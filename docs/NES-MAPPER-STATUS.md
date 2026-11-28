@@ -1,5 +1,30 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Reset-Multicarts im regulaeren Testing-Paket
+
+- 191/195 Upstream-PRG-Faelle implementiert (Hardwareabnahme offen).
+- Kernel develop enthaelt 3c6237d321f12a914c4dbe0ab0f749e8911393d1
+  auf ausdruecklichen Wunsch fuer regulaere APT-Tests, master bleibt
+  unveraendert. Kein separates Testmodul erforderlich.
+- 60: nur 32/16 und 64/32 KiB, Submapper 0, ohne Batterie.
+  Generierte 16-KiB-PRG-/8-KiB-CHR-Loops mit M2-Reset statt
+  AVR-Dummywrite/delay. Rueckkehr zur Startphase nach jeder
+  ROM-Haelfte. Maximal 96 KiB puffern; nur eindeutige
+  katalog-CRC-passende Rotation ausgeben. Unbekannte ROMs,
+  fehlende Reset-Wirkung und alter Kernel werden abgelehnt.
+- 233: nur 1024 KiB PRG / CHR-RAM, Submapper 0, ohne Batterie;
+  Sannis 00/EF-Signaturen beider Chips und Reset-Rueckkehr
+  zwingend. Original 32-KiB-Loop je Chip, konfliktfreie
+  Registerwrites, keine RAM-/Flash-Writes. Andere Varianten
+  bleiben gesperrt. Kein katalogbasierter Identitaetsbeweis
+  allein durch zwei Signaturbytes; unbekannter Dump unverified.
+- Neue Mock-Tests fuer Startphasen, CRC-Rotation, fehlenden
+  IOCTL, wirkungslosen Reset und falsche Chip-Signatur.
+  Alle 35 Patch-Anker und Mapperreihenfolge geprueft.
+  Build/Mock-Lauf sowie reale M2-Messung und CRC offen.
+- OSCR master, Kernel master, Upstream und Imagebau unveraendert.
+
+
 ## Paketbuild: Mapper 315 PRG Outer-Latch (2026-11-28)
 
 - Buildserver: 66/67 Mapper-Tests bestanden. Letzter Fehler

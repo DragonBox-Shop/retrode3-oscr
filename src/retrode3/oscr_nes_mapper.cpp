@@ -107,6 +107,7 @@ struct GeneratedContext {
     bool chr_phase;
     bool outer_initialized;
     unsigned cyclic_index;
+    unsigned reset_count;
 };
 GeneratedContext *active = NULL;
 struct ContextScope {
@@ -138,6 +139,8 @@ void unsupported()
 const FamilyProfile *family_profiles(std::size_t &count)
 {
     static const FamilyProfile profiles[] = {
+        {60, "Reset multicart (catalog CRC required)", "reset60", RegisterFamily::Reset, 32, 64, 16, 32},
+        {233, "42-in-1 reset multicart (two chips)", "reset233", RegisterFamily::Reset, 1024, 1024, 0, 0},
         {9, "MMC2", "mmc2", RegisterFamily::Mmc2, 128, 128, 128, 128},
         {10, "MMC4", "mmc4", RegisterFamily::Mmc2, 128, 256, 64, 128},
         {64, "RAMBO-1", "rambo1", RegisterFamily::Mmc3, 64, 128, 64, 256},
@@ -346,6 +349,7 @@ unsigned family_submapper_mask(unsigned mapper)
 }
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
+    static const GeometryPair reset60[] = {{32, 16}, {64, 32}};
     static const GeometryPair waixing165[] = {{256, 256}, {512, 128}};
     static const GeometryPair mindkids224[] = {{256, 256}, {1024, 0}};
     static const GeometryPair fds43[] = {{80, 8}};
@@ -366,6 +370,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 60: count = sizeof(reset60) / sizeof(reset60[0]); return reset60;
     case 165: count = sizeof(waixing165) / sizeof(waixing165[0]); return waixing165;
     case 224: count = sizeof(mindkids224) / sizeof(mindkids224[0]); return mindkids224;
     case 43: count = sizeof(fds43) / sizeof(fds43[0]); return fds43;
@@ -485,7 +490,7 @@ void dump(unsigned mapper, unsigned submapper, unsigned prg_kib,
                            prg_kib != 512u || chr_kib != 0u))
         throw std::runtime_error("invalid NES no-PRG-RAM board profile");
     GeneratedContext state = {mapper, submapper, false, smd_no_prg_ram, io, 0, {}, false, 0xffu,
-                              prg_kib, chr_kib, false, false, 0u};
+                              prg_kib, chr_kib, false, false, 0u, 0u};
     ContextScope scope(state);
     // Upstream 228 uses exponent 6 for 1024 KiB plus its explicit
     // third-chip loop; 63 emits exactly 192 16-KiB banks.
@@ -499,6 +504,7 @@ void dump(unsigned mapper, unsigned submapper, unsigned prg_kib,
         state.chr_phase = true;
         state.outer_initialized = false;
         state.cyclic_index = 0u;
+        state.reset_count = 0u;
         state.register_select = 0xffu;
         OSCR::Cores::NES::generatedReadCHR(mapper, exponent(chr_kib, 4));
     }
@@ -1362,6 +1368,14 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 break;
             case RegisterFamily::CyclicMmc3: case RegisterFamily::Mmc1:
             case RegisterFamily::PulseM2: unsupported(); break; // separate primitive
+            case RegisterFamily::Reset:
+                // 60 is reset-only, never write its PRG window.
+                // 233 selects 32 KiB within the current chip. No
+                // mirroring/16-KiB-mode bits and no low CPU writes.
+                if (c.mapper != 233u || c.chr_phase || address != 0x8000u ||
+                    data >= 32u || (data & 1u)) unsupported();
+                address = safe_register_address(0x8000u, static_cast<uint8_t>(data), c.io);
+                break;
             case RegisterFamily::CombinedLatch:
                 // 62: both address and data select CHR; A14 and A6
                 // select the extended PRG bank, A5 stays in 32K mode.
@@ -1798,6 +1812,10 @@ void generated_write(unsigned address, unsigned data, bool serial)
 uint8_t generated_read(unsigned address)
 {
     GeneratedContext &c = context();
+    if (c.mapper == 233u) {
+        if (c.chr_phase || address != 0x8001u) unsupported();
+        return ReadBus().nes_byte(0x8001u, NesSpace::Prg);
+    }
     // Kaiser 175 latches the new PRG bank on a vector read. Do not use
     // the 512-byte conflict-scan cache for this intentional bus event.
     if (c.mapper == 175u) {
@@ -1914,6 +1932,18 @@ void generated_chr_m2_block(unsigned address)
     OSCR::Storage::Shared::writeBuffer();
     OSCR::UI::ProgressBar::advance(512);
 }
+void generated_soft_reset()
+{
+    GeneratedContext &c = context();
+    const unsigned limit = c.mapper == 60u ? c.prg_kib / 16u :
+        c.mapper == 233u && !c.chr_phase ? 3u : 0u;
+    if (c.reset_count >= limit) unsupported();
+    if (nes_soft_reset() != 0)
+        throw std::runtime_error("NES M2 soft reset failed (updated kernel required)");
+    ++c.reset_count;
+    c.cache_valid = false;
+    check_cancel(c.io);
+}
 void generated_unsupported() { unsupported(); }
 } }
 
@@ -1935,5 +1965,7 @@ void dumpPRG_pulsem2(unsigned base, unsigned a) { retrode3::nesmapper::generated
 void dumpCHR_pulsem2(unsigned a) { retrode3::nesmapper::generated_pulse_block(a,true); }
 void dumpCHR_M2(unsigned a) { retrode3::nesmapper::generated_chr_m2_block(a); }
 void delay(unsigned) { retrode3::nesmapper::generated_unsupported(); }
+void soft_reset() { retrode3::nesmapper::generated_soft_reset(); }
+void reset_layout_error() { throw std::runtime_error("NES reset multicart chip signature mismatch"); }
 } }
 }

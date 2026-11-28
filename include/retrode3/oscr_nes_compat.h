@@ -39,6 +39,8 @@ void dumpCHR_M2(unsigned address);
 std::uint8_t read_prg_byte(unsigned address);
 std::uint8_t read_chr_byte(unsigned address);
 void delay(unsigned milliseconds);
+void soft_reset();
+void reset_layout_error();
 void generatedReadPRG(unsigned mapper, unsigned prg_exponent);
 void generatedReadCHR(unsigned mapper, unsigned chr_exponent);
 void dumpPRG(std::uint16_t base, std::uint16_t address);

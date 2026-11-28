@@ -158,5 +158,20 @@
     "reason": "Mapper 315 BMC-830134C: outer PRG A17 is selected by D1, while D0 selects CHR A18. For the approved 128/256 KiB PRG profiles, use only bank-index bit 4. Do not copy inner PRG bit 3 into the outer CHR selector. Preserve MMC3 loop and HAL allowlist (NESdev NES_2.0_Mapper_315).",
     "before": "            case 315:\n              write_prg_byte(0x6800, (i & 30) >> 3);\n              break;",
     "after": "            case 315:\n              write_prg_byte(0x6800, (i & 0x10) >> 3);\n              break;"
+  },
+  {
+    "reason": "Mapper 60: use the native M2 reset primitive instead of unsupported AVR dummy writes/delay. Preserve 16 KiB PRG bank window; loop over explicit geometry and return to starting phase for CHR.",
+    "before": "      case 60:\n        dumpBankPRG(0x0, 0x4000, base);\n\n        for (size_t i = 0; i < 3; i++)\n        {\n          write_prg_byte(0x8D8D, i);\n          delay(500);\n          dumpBankPRG(0x0, 0x4000, base);\n        }\n        break;",
+    "after": "      case 60:\n        banks = OSCR::Util::power<2>(NES_PRG);\n        for (size_t i = 0; i < banks; i++)\n        {\n          dumpBankPRG(0x0, 0x4000, base);\n          soft_reset();\n        }\n        break;"
+  },
+  {
+    "reason": "Mapper 60: same starting phase and count as PRG; preserve original 8 KiB CHR window, reset after each bank. Adapter verifies canonical cyclic order by full catalog CRC.",
+    "before": "    case 60:\n      for (size_t i = 0; i < 4; i++) {\n        write_prg_byte(0x8D8D, i);\n        delay(500);\n        dumpBankCHR(0x0, 0x2000);\n      }\n      break;",
+    "after": "    case 60:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;\n      for (size_t i = 0; i < banks; i++) {\n        dumpBankCHR(0x0, 0x2000);\n        soft_reset();\n      }\n      break;"
+  },
+  {
+    "reason": "Mapper 233: preserve original 32 KiB bank loop per 512 KiB chip, automate the reset toggle and enforce original lower/upper signatures 00/EF before reading each chip. Reject other variants. Verify toggle back to lower chip.",
+    "before": "      case 233:  // 1024K\n        // BMC 22-in-1/20-in-1 (42-in-1)\n        // POWER CYCLE TO SWITCH BETWEEN CHIPS\n        banks = OSCR::Util::power<2>(NES_PRG) / 2;  // 512K/512K\n\n        // Check PRG Chip\n        write_prg_byte(0x8000, 0);\n\n        if (read_prg_byte(0x8001) == 0x00) // PRG CHIP 1\n        {\n            OSCR::UI::printLineSync(F(\"READING LOWER CHIP\"));\n        }\n        else // PRG CHIP 2 - Should be 0xEF\n        {\n            OSCR::UI::printLineSync(F(\"READING UPPER CHIP\"));\n        }\n\n        for (size_t i = 0; i < banks; i += 2)\n        {\n          write_prg_byte(0x8000, i & 0x1F);\n          dumpBankPRG(0x0, 0x8000, base);\n        }\n\n        OSCR::UI::printLineSync(F(\"POWER CYCLE TO SWITCH\"));\n\n        break;",
+    "after": "      case 233:  // 1024K\n        banks = OSCR::Util::power<2>(NES_PRG) / 2;  // 512K per chip\n        write_prg_byte(0x8000, 0);\n        if (read_prg_byte(0x8001) == 0xEF)\n        {\n          soft_reset();\n          write_prg_byte(0x8000, 0);\n        }\n        for (size_t chip = 0; chip < 2; ++chip)\n        {\n          if (read_prg_byte(0x8001) != (chip ? 0xEF : 0x00))\n            reset_layout_error();\n          for (size_t i = 0; i < banks; i += 2)\n          {\n            write_prg_byte(0x8000, i & 0x1F);\n            dumpBankPRG(0x0, 0x8000, base);\n          }\n          soft_reset();\n          write_prg_byte(0x8000, 0);\n        }\n        if (read_prg_byte(0x8001) != 0x00)\n          reset_layout_error();\n        break;"
   }
 ]

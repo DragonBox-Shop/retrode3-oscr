@@ -59,6 +59,7 @@ int md_enablefram(int enable);	/* set Sonic3 FRAM mapper */
 
 int nes_open(void);		/* select MD slot */
 int nes_close(void);		/* deselect MD slot */
+int nes_soft_reset(void); /* explicit M2 reset stimulus, no ROM/RAM write */
 int nes_read(uint16_t addr, void *buf, uint16_t size, int mode);
 int nes_write(uint16_t addr, void *buf, uint16_t size, int mode);
 
