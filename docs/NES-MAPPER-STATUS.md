@@ -1,5 +1,36 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Malee 2, Realtec und Asder NTD-03 (2026-11-28)
+
+- Drei weitere Mapper-IDs: 55, 236, 290. 154 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 55: 48/8 KiB Dateigeometrie, 32 KiB Haupt-ROM plus
+  2 KiB Zusatz-ROM bei 6000, achtfach wiederholt wie
+  Upstream und Nestopia-Layout. Keine Bankregister,
+  kein Zugriff auf RAM bei 7000. NES2-Header 2 KiB WRAM.
+- 236: Realtec, 128/64 und 256/128 KiB PRG/CHR-ROM
+  sowie 512 KiB PRG/CHR-RAM. Lower/Upper-Adresslatch,
+  NROM-128; keine Solder-Pad-Leseumleitung. Patch
+  begrenzt das obere Latch der CHR-RAM-Platine auf A0-A2.
+- 290: Asder NTD-03, manuelle Profile 128-512 KiB PRG,
+  64-256 KiB CHR. Patch setzt A7 fuer NROM-128, damit
+  ungerade 16-KiB-Baenke nicht als gerade gelesen werden.
+  Exakte CHR-Adressdekodierung. Adresse unveraendert,
+  konfliktfreies ROM-Datenbyte fuer beide Addresslatches.
+- Sechs Mock-Konfigurationen inkl. Payload, Registertrace,
+  schreibfreier Probe, Batteriesperre; 55 komplett ohne Writes.
+- Referenzen: https://www.nesdev.org/wiki/INES_Mapper_055 ,
+  https://www.nesdev.org/wiki/INES_Mapper_236 ,
+  https://www.nesdev.org/wiki/NES_2.0_Mapper_290 .
+- 43 bleibt offen: nichtlineares PRG-Layout und Expansion-
+  Reads bei 5000 muessen getrennt behandelt werden.
+  246 bleibt wegen batteriegepuffertem WRAM und speziellen
+  Vektor-Reads offen.
+- Sanni-Original, Generator selbst und Kernel unveraendert.
+  Zwei Generatorpatches. Build, Mock-Lauf und Hardwaretests
+  noch offen.
+
+
 ## Caltron, Waixing FS304 und Nanjing (2026-11-28)
 
 - Drei weitere Mapper-IDs: 41, 162, 163. 151 von 195

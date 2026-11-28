@@ -20,7 +20,7 @@ bool family_pulse(unsigned m)
 unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
-    return m == 227 || m == 286 || m == 261 || m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
+    return m == 236 || m == 290 || m == 227 || m == 286 || m == 261 || m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
 }
 bool family_low(unsigned m)
 {
@@ -37,6 +37,8 @@ unsigned cd46_outer = 0u, cd46_inner = 0u;
 unsigned fs305_outer = 0u, fs305_inner = 0u;
 unsigned asic162_outer = 0u, asic162_inner = 0u;
 unsigned asic162_mode = 0u;
+unsigned realtec_outer = 0u, realtec_inner = 0u;
+unsigned ntd03_prg = 0u; bool ntd03_nrom128 = false;
 unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
 {
@@ -99,7 +101,7 @@ bool family_mmc3(unsigned m)
 bool family_direct(unsigned m)
 {
     switch (m) {
-    case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
+    case 55: case 97: case 40: case 18: case 22: case 24: case 26: case 32: case 33: case 42: case 48:
     case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
@@ -322,6 +324,12 @@ void init()
 }
 unsigned char mapped_prg(unsigned address)
 {
+    if (mapper == 55) {
+        if (address >= 0x8000u) return rom_prg[address - 0x8000u];
+        if (address >= 0x6000u && address < 0x7000u)
+            return rom_prg[32768u + (address & 0x7ffu)];
+        return 0u; // RAM/open bus, not part of ROM.
+    }
     if (mapper == 42 || mapper == 120 || mapper == 125) {
         if (address >= 0x6000u && address < 0x8000u)
             return rom_prg[(direct_prg[0] * 8192u + (address & 0x1fffu)) % prg_size];
@@ -361,6 +369,14 @@ unsigned char mapped_prg(unsigned address)
         unsigned bank = address < 0xa000u ? mmc_prg_bank :
             (address >= 0xe000u ? prg_size / 8192u - 1u : (address >> 13) & 3u);
         return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
+    }
+    if (mapper == 236) {
+        const unsigned bank = chr_size ? realtec_inner : (realtec_outer * 8u + (realtec_inner & 7u));
+        return rom_prg[(bank * 16384u + (offset & 0x3fffu)) % prg_size];
+    }
+    if (mapper == 290) {
+        const unsigned bank = ntd03_nrom128 ? ntd03_prg : (ntd03_prg & ~1u) + (offset >> 14);
+        return rom_prg[(bank * 16384u + (offset & 0x3fffu)) % prg_size];
     }
     if (family_address(mapper)) {
         if (mapper == 229 && ux_bank == 0u)
@@ -482,7 +498,7 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
-    if (mapper == 40) return rom_chr[address % chr_size];
+    if (mapper == 40 || mapper == 55) return rom_chr[address % chr_size];
     if (mapper == 46)
         return rom_chr[((((cd46_outer & 0xf0u) >> 1) | ((cd46_inner & 0x70u) >> 4)) * 8192u + address) % chr_size];
     if (mapper == 114 || mapper == 182)
@@ -609,6 +625,7 @@ extern "C" int nes_read(std::uint16_t address, void *buf,
             cyclic_writes = 0;
         }
         if (address < 0x8000u &&
+            !(mapper == 55 && address >= 0x6000u && static_cast<unsigned>(address) + size <= 0x7000u) &&
             !((mapper == 42 || mapper == 120 || mapper == 125) &&
               address >= 0x6000u && static_cast<unsigned>(address) + size <= 0x8000u))
             return -1;
@@ -868,6 +885,20 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         // address or a nonmatching data value cannot pass this bus.
         if (address < 0x8000u || mapped_prg(address) != value) return -1;
         switch (mapper) {
+        case 236:
+            if (address < 0xc000u) {
+                if (chr_size) cn_bank = address & 15u;
+                else realtec_outer = address & 7u;
+            } else {
+                if ((address & 0x30u) != 0x30u) return -1;
+                realtec_inner = address & 15u;
+            }
+            break;
+        case 290:
+            ntd03_nrom128 = (address & 0x80u) != 0;
+            ntd03_prg = ((address >> 10) & 0x1eu) | ((address >> 6) & 1u);
+            cn_bank = ((address >> 5) & 0x18u) | (address & 7u);
+            break;
         case 286:
             if (address >= 0xa0f0u && address <= 0xa0ffu)
                 mmc_prg_bank = address & 15u;

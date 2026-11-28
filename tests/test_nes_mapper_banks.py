@@ -1163,6 +1163,60 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
 
+    def test_malee_realtec_and_ntd03(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c in ((55, 48, 8), (236, 128, 64), (236, 256, 128),
+                             (236, 512, 0), (290, 128, 64), (290, 512, 256)):
+            name = "malee-realtec-ntd03-%d-%d" % (mapper, p)
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, p, c, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            expected = fixture_rom(mapper, p, c)
+            if mapper == 55:
+                self.assertEqual(actual[16:], expected[16:16+32768] +
+                                 expected[16+32768:16+34816] * 8 +
+                                 expected[16+49152:])
+                self.assertEqual(actual[4], 3)
+                self.assertEqual(actual[10], 5)
+                self.assertFalse(os.path.exists(log))
+            else:
+                self.assertEqual(actual[16:], expected[16:])
+                with io.open(log, "r", encoding="utf-8") as handle:
+                    writes = [tuple(int(v) for v in line.split()) for line in handle]
+                addresses = []
+                if mapper == 236:
+                    for i in range(p // 16):
+                        addresses.extend([0x8000 | ((i & 0x38) >> 3),
+                                          0xc030 | (i & 0x0f if c else i & 7)])
+                    addresses.extend(0x8000 | i for i in range(c // 8))
+                else:
+                    addresses.extend(0x8080 | ((i << 10) & 0x7800) |
+                                     ((i << 6) & 0x40) for i in range(p // 16))
+                    addresses.extend(0x8000 | ((i << 5) & 0x300) |
+                                     (i & 7) for i in range(c // 8))
+                self.assertEqual([addr for addr, value, mode in writes], addresses)
+                self.assertTrue(all(mode == 10 for addr, value, mode in writes))
+                os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(log))
+
     def test_caltron_waixing_and_nanjing(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
         for mapper, p, c in ((41, 256, 128), (162, 1024, 0), (162, 2048, 0),

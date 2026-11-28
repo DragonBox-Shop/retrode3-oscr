@@ -58,5 +58,15 @@
     "reason": "Mapper 227 NROM-256 bank bit 4 is CPU A8 (NESdev mapper 227). Include it for 1 MiB ROM instead of repeating lower 512 KiB.",
     "before": "write_prg_byte(0x8083 + ((i & 0xF) << 3), 0);",
     "after": "write_prg_byte(0x8083 | ((i & 0xF) << 3) | ((i & 0x10) << 4), 0);"
+  },
+  {
+    "reason": "Mapper 236 CHR-RAM Realtec 8106 upper latch uses only A0-A2; bit A3 must not be used. Keep ROM-board A3 where present; normalize the 512 KiB CHR-RAM geometry in the generated PRG loop.",
+    "before": "write_prg_byte(0xC030 | (i & 0x0F), 0);",
+    "after": "write_prg_byte(0xC030 | (i & (NES_PRG == 5 ? 0x07 : 0x0F)), 0);"
+  },
+  {
+    "reason": "Mapper 290 BMC-NTD-03: A7 selects NROM-128; without it CPU A14 overrides the odd/even bank selection. Add A7 to read each 16 KiB bank once (NESdev mapper 290).",
+    "before": "write_prg_byte(0x8000 | ((i << 10) & 0x7800) | ((i << 6) & 0x40), i);",
+    "after": "write_prg_byte(0x8080 | ((i << 10) & 0x7800) | ((i << 6) & 0x40), i);"
   }
 ]

@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {55, "Mario1 Malee 2 (fixed ROM)", "malee2", RegisterFamily::Direct, 48, 48, 8, 8},
+        {236, "Realtec 8031/8155/8099/8106", "realtec236", RegisterFamily::AddressLatch, 128, 512, 0, 128},
+        {290, "Asder NTD-03", "ntd03", RegisterFamily::AddressLatch, 128, 512, 64, 256},
         {41, "Caltron 6-in-1", "caltron41", RegisterFamily::LowLatch, 256, 256, 128, 128},
         {162, "Waixing FS304 (ROM read)", "fs304", RegisterFamily::LowLatch, 1024, 2048, 0, 0},
         {163, "Nanjing (ROM read)", "nanjing163", RegisterFamily::LowLatch, 1024, 2048, 0, 0},
@@ -309,6 +312,8 @@ unsigned family_submapper_mask(unsigned mapper)
 }
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
+    static const GeometryPair malee[] = {{48, 8}};
+    static const GeometryPair realtec[] = {{128, 64}, {256, 128}, {512, 0}};
     static const GeometryPair multi62[] = {{512, 256}, {1024, 512}, {2048, 1024}};
     static const GeometryPair eh8813[] = {{64, 32}, {128, 64}, {128, 128}};
     static const GeometryPair ntdec[] = {{3072, 0}};
@@ -322,6 +327,8 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 55: count = sizeof(malee) / sizeof(malee[0]); return malee;
+    case 236: count = sizeof(realtec) / sizeof(realtec[0]); return realtec;
     case 62: count = sizeof(multi62) / sizeof(multi62[0]); return multi62;
     case 519: count = sizeof(eh8813) / sizeof(eh8813[0]); return eh8813;
     case 42: count = sizeof(fds42) / sizeof(fds42[0]); return fds42;
@@ -643,9 +650,29 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 {
     if (address < 0x8000u || address > 0xffffu) unsupported();
     if (c.mapper != 229u && c.mapper != 225u && c.mapper != 255u &&
-        c.mapper != 288u && c.mapper != 261u && c.mapper != 286u && data != 0u) unsupported();
+        c.mapper != 288u && c.mapper != 261u && c.mapper != 286u && c.mapper != 290u && data != 0u) unsupported();
     bool allowed = false;
     switch (c.mapper) {
+    case 236:
+        // Realtec: lower latch selects CHR (ROM boards) or upper
+        // PRG bits (RAM board). Upper latch in NROM-128 mode only.
+        if (c.chr_phase)
+            allowed = address >= 0x8000u && address < 0x8000u + c.chr_kib / 8u;
+        else if (address >= 0x8000u && address <= 0x8007u)
+            allowed = true;
+        else if (c.chr_kib)
+            allowed = address >= 0xc030u && address < 0xc030u + c.prg_kib / 16u;
+        else
+            allowed = address >= 0xc030u && address <= 0xc037u;
+        break;
+    case 290:
+        // Exact address-latch encoding; D0-D7 are ignored.
+        allowed = c.chr_phase ?
+            (data < c.chr_kib / 8u &&
+             address == (0x8000u | ((data << 5) & 0x300u) | (data & 7u))) :
+            (data < c.prg_kib / 16u &&
+             address == (0x8080u | ((data << 10) & 0x7800u) | ((data << 6) & 0x40u)));
+        break;
     case 286:
         // BS-5: A4-A7 all set on PRG writes (all DIP enable
         // positions), A0-A3 select the 8 KiB page. CHR uses A0-A4.

@@ -480,7 +480,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
         (mirroring == 1 ? 1u : 0u) | (battery ? 2u : 0u) |
         (mirroring == 2 ? 8u : 0u));
     header[7] = static_cast<unsigned char>(mapper & 0xf0u);
-    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u) {
+    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u || mapper == 55u) {
         // NES 2.0 is mandatory for mapper numbers above 255 even
         // when submapper is zero. Preserve all twelve mapper bits.
         if (submapper > 15u || mapper > 4095u)
@@ -491,6 +491,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     // The currently approved manual SMD133 profile is specifically
     // 512 KiB PRG and 256 KiB volatile CHR RAM (64 << 12 bytes).
     if (mapper == 268u) header[11] = 0x0cu;
+    if (mapper == 55u) header[10] = 5u; // 2 KiB volatile PRG-RAM.
     if (mapper == 312u) header[11] = 7u; // KS7013B: 8 KiB CHR-RAM.
     if (mapper == 552u) header[10] = 7u; // 5 KiB internal RAM, rounded to 8 KiB for NES2.
     if (mapper == 470u) header[11] = 7u; // INX-007T-V01: 8 KiB CHR-RAM.
