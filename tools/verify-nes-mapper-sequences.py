@@ -25,7 +25,18 @@ def main():
         d = generated.index(stop, c) if stop else len(generated)
         cases = re.findall(pattern, raw[a:b], re.M)
         assert len(set(cases)) == count, (tag, len(set(cases)))
-        assert cases == re.findall(pattern, generated[c:d], re.M), tag
+        # Mapper 40 (NTDEC 2722) has fixed 8 KiB CHR-ROM. The reviewed
+        # generator patch adds its missing CHR label to the fixed-ROM
+        # group. Keep the upstream count and exact order checks; permit
+        # only this explicit, positioned addition, never arbitrary cases.
+        expected = list(cases)
+        if indent == 4:
+            assert "40" not in cases, "upstream now contains CHR mapper 40; review patch"
+            pos = cases.index("0")
+            assert cases[pos:pos + 3] == ["0", "43", "55"], "fixed CHR group changed"
+            expected.insert(pos + 1, "40")
+        actual = re.findall(pattern, generated[c:d], re.M)
+        assert expected == actual, (tag, expected, actual)
     assert "write_mmc1_byte(0x8000, 0x0C);" in generated
     assert "write_mmc1_byte(0xA000, i > 15 ? 0x10 : 0);" in generated
     # Deliberately break a patch anchor; the generator must reject it.
@@ -38,7 +49,7 @@ def main():
         pass
     else:
         raise AssertionError("unmatched patch accepted")
-    print("NES upstream mapper switches: 195 PRG / 142 CHR; strict patches OK")
+    print("NES upstream mapper switches: 195 PRG / 142 CHR + explicit fixed CHR 40; strict patches OK")
     return 0
 
 if __name__ == "__main__":
