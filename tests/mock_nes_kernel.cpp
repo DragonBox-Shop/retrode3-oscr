@@ -84,7 +84,7 @@ bool family_direct(unsigned m)
 {
     switch (m) {
     case 18: case 22: case 24: case 26: case 32: case 33: case 48:
-    case 65: case 68: case 112: case 117:
+    case 65: case 67: case 68: case 75: case 112: case 117:
     case 21: case 25: case 85: case 210:
     case 23: case 27: case 56: case 73: case 90: case 177: case 209: case 211: return true;
     default: return false;
@@ -387,7 +387,7 @@ unsigned char mapped_prg(unsigned address)
     if (mapper == 23 && vrc23_swapped && address < 0xa000u)
         return rom_prg[prg_size - 16384u + (address & 0x1fffu)];
     if (family_direct(mapper)) {
-        if (mapper == 24 || mapper == 26 || mapper == 68 || mapper == 73) {
+        if (mapper == 24 || mapper == 26 || mapper == 67 || mapper == 68 || mapper == 73) {
             unsigned bank = address < 0xc000u ? direct_prg[0] : prg_size / 16384u - 1u;
             return rom_prg[(bank * 16384u + (address & 0x3fffu)) % prg_size];
         }
@@ -417,6 +417,10 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 67)
+        return rom_chr[(direct_chr[0] * 2048u + (address & 0x7ffu)) % chr_size];
+    if (mapper == 75)
+        return rom_chr[(direct_chr[0] * 4096u + (address & 0xfffu)) % chr_size];
     if (mapper == 45) {
         unsigned bank = mmc_chr_bank | cyclic_reg[0] | ((cyclic_reg[2] & 0x30u) << 4);
         return rom_chr[(bank * 1024u + (address & 0x3ffu)) % chr_size];
@@ -552,6 +556,18 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
 {
     init();
     if (!buf || size != 1) return -1;
+    if (mode == NES_MODE_REG) {
+        const unsigned value = *static_cast<unsigned char *>(buf);
+        if (std::getenv("RETRODE_MOCK_NES_WRITE_FAIL") ||
+            std::getenv("RETRODE_MOCK_NES_NO_REG_STROBE")) return -1;
+        if (mapper == 67 && address == 0xf800u && value < 8u)
+            direct_prg[0] = value;
+        else if (mapper == 75 && address == 0xe000u && value < 16u)
+            direct_chr[0] = (direct_chr[0] & 16u) | value;
+        else return -1;
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
     if (family_pulse(mapper)) {
         const unsigned value = *static_cast<unsigned char *>(buf);
         if (std::getenv("RETRODE_MOCK_NES_WRITE_FAIL")) return -1;
@@ -969,6 +985,16 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
                 direct_chr[0] = (direct_chr[0] & 240u) | value;
             else if (address == (vrc23_submapper == 2u ? 0xb004u : 0xb001u) && value < 8u)
                 direct_chr[0] = (direct_chr[0] & 15u) | (value << 4);
+            else return -1;
+            break;
+        case 67:
+            if (address != 0x8800u || value >= 64u) return -1;
+            direct_chr[0] = value;
+            break;
+        case 75:
+            if (address == 0x8000u && value < 16u) direct_prg[0] = value;
+            else if (address == 0x9000u && (value == 0u || value == 2u))
+                direct_chr[0] = (direct_chr[0] & 15u) | ((value & 2u) << 3);
             else return -1;
             break;
         case 73:

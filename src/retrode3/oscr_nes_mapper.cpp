@@ -227,6 +227,8 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {80, "Taito X1-005", "x1005", RegisterFamily::LowLatch, 128, 128, 128, 128},
         {82, "Taito X1-017 (legacy layout)", "x1017", RegisterFamily::LowLatch, 128, 128, 128, 256},
         {207, "Taito X1-005 (CHR mirroring)", "x1005", RegisterFamily::LowLatch, 256, 256, 128, 128},
+        {67, "Sunsoft 3", "sunsoft3", RegisterFamily::Direct, 128, 128, 128, 128},
+        {75, "Konami VRC1", "vrc1", RegisterFamily::Direct, 128, 128, 128, 128},
         {56, "Kaiser KS202 / KS7022C", "kaiser202", RegisterFamily::Direct, 256, 256, 128, 128},
         {201, "Novel Diamond multicart", "multicart201", RegisterFamily::AddressLatch, 32, 128, 8, 64},
         {214, "NROM-128 multicart", "multicart214", RegisterFamily::AddressLatch, 16, 64, 8, 32},
@@ -407,6 +409,8 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                (address == 0xd003u && data == 0x20u) ||
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
+        {67, 0x8800, 0, 63},
+        {75, 0x8000, 0, 15}, {75, 0x9000, 0, 0}, {75, 0x9000, 2, 2},
         {23, 0x8000, 0, 15}, {23, 0x9002, 0, 0}, {23, 0x9008, 0, 0},
         {23, 0xb000, 0, 15}, {23, 0xb001, 0, 7},
         {73, 0xf000, 0, 7},
@@ -740,6 +744,22 @@ void generated_write(unsigned address, unsigned data, bool serial)
 {
     GeneratedContext &c = context();
     if (address > 0xffffu) unsupported();
+    // Upstream write_reg_byte is a short register strobe, not necessarily
+    // an MMC1 serial bit. Keep full bank data for Sunsoft 3 and the low
+    // four VRC1 CHR bits (the high bit is supplied by $9000 upstream).
+    // Only non-battery profiles may reach this path. No ordinary-mode
+    // fallback on kernels where NES_REG is unavailable.
+    if (serial && (c.mapper == 67u || c.mapper == 75u)) {
+        if (c.mapper == 67u ?
+            (c.chr_phase || address != 0xf800u || data >= 8u) :
+            (!c.chr_phase || address != 0xe000u || data >= 32u))
+            unsupported();
+        uint8_t byte = static_cast<uint8_t>(data & (c.mapper == 75u ? 15u : 255u));
+        if (nes_write(static_cast<uint16_t>(address), &byte, 1, NES_MODE_REG) != 1)
+            throw std::runtime_error("NES register strobe failed (updated kernel required)");
+        c.cache_valid = false;
+        return;
+    }
     const FamilyProfile *outer = family_profile(c.mapper);
     if (outer && outer->family == RegisterFamily::CyclicMmc3) {
         if (serial) unsupported();
@@ -840,6 +860,9 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 break;
             case RegisterFamily::Direct:
                 if (!direct_register_allowed(c.mapper, address, data)) unsupported();
+                if (c.mapper == 67u && !c.chr_phase) unsupported();
+                if (c.mapper == 75u &&
+                    address != (c.chr_phase ? 0x9000u : 0x8000u)) unsupported();
                 if (c.mapper == 23u) {
                     // The pinned generated patch expresses a logical high
                     // CHR nibble write at B001. Decode the known physical

@@ -1,5 +1,32 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Sunsoft 3 / VRC1: kurzer Register-Strobe (2026-11-28)
+
+- Zwei weitere Mapper-IDs: 67 (Sunsoft 3), 75 (Konami VRC1).
+  Beide 128/128 KiB PRG/CHR, Submapper 0, ohne Batterie.
+  114 von 195 Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- Kernel develop 78ceaa8 implementiert den bisherigen NES_REG-
+  Stub (Modus 14) mit dem qualifizierten X1600-MMIO-Pfad:
+  exakt F800 (0-7) bzw. E000 (0-15), ein Byte, kein langsamer
+  Fallback. Kurzer Strobe ohne normalen 1-us-High-Hold,
+  1-us-Nachlauf wie upstream. Modus 10 unveraendert.
+- Sanni write_reg_byte wechselt M2 und ROMSEL gleichzeitig auf
+  einem AVR-Port; auf X1600 liegen sie auf unterschiedlichen
+  GPIO-Baenken. Die rund 33 ns Flankenabstand sind NICHT
+  garantiert. Keine Batterie-Freigabe; elektrische Messung offen.
+- HAL unterscheidet den MMC1-Serial-Bitpfad vom Register-Strobe
+  mit mehreren Datenbits. 67: F800 PRG, 8800 2-KiB CHR.
+  75: 8000 PRG, E000 CHR-Low-Nibble, 9000 CHR-Bit4.
+  Sannis Bankloops unveraendert. Keine IRQ-/RAM-Register.
+- Referenzen: gepinntes OSCR NES.cpp, Mesen2
+  Core/NES/Mappers/Sunsoft/Sunsoft3.h und Konami/VRC1.h.
+- 153 und 159 bleiben bis zur gesonderten Save-RAM/EEPROM-
+  Qualifizierung gesperrt. Keine Freigabe durch blossen Mapper-ID-
+  Gleichlauf. Zwei neue Mock-Faelle inklusive fehlendem Strobe,
+  Batteriesperre, Payload und Trace. Build/Mock/Hardware offen.
+  Kernel und NES zusammen aktualisieren.
+
+
 ## Konami VRC und Taito X1-005/X1-017 (2026-11-28)
 
 - 5 weitere Mapper-IDs: 23, 73, 80, 82, 207. 112 von 195
