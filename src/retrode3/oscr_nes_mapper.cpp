@@ -178,6 +178,7 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {19, "Namco 163", "namco163", RegisterFamily::Namco, 128, 256, 128, 256},
         {532, "CHINA_ER_SAN2 (legacy Namco 163 alias)", "namco163", RegisterFamily::Namco, 256, 256, 256, 256},
         {331, "NewStar 12-in-1 / NS03", "newstar331", RegisterFamily::Direct, 128, 512, 128, 512},
+        {224, "Jncota KT-008 / Mindkids (ROM only)", "mindkids224", RegisterFamily::Mmc3, 256, 1024, 0, 256},
         {175, "Kaiser KS-122", "kaiser175", RegisterFamily::Direct, 256, 256, 128, 128},
         {246, "C&E G0151-1 (ROM only)", "ce246", RegisterFamily::LowLatch, 512, 512, 512, 512},
         {27, "VRC4 derivative", "mapper27", RegisterFamily::Direct, 32, 32, 8, 8},
@@ -342,6 +343,7 @@ unsigned family_submapper_mask(unsigned mapper)
 }
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
+    static const GeometryPair mindkids224[] = {{256, 256}, {1024, 0}};
     static const GeometryPair fds43[] = {{80, 8}};
     static const GeometryPair txc36[] = {{64, 64}, {128, 128}};
     static const GeometryPair pegasus[] = {{1280, 0}};
@@ -360,6 +362,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 224: count = sizeof(mindkids224) / sizeof(mindkids224[0]); return mindkids224;
     case 43: count = sizeof(fds43) / sizeof(fds43[0]); return fds43;
     case 36: count = sizeof(txc36) / sizeof(txc36[0]); return txc36;
     case 104: count = sizeof(pegasus) / sizeof(pegasus[0]); return pegasus;
@@ -1180,6 +1183,37 @@ void generated_write(unsigned address, unsigned data, bool serial)
         uint8_t byte = static_cast<uint8_t>(data & (c.mapper == 75u ? 15u : 255u));
         if (nes_write(static_cast<uint16_t>(address), &byte, 1, NES_MODE_REG) != 1)
             throw std::runtime_error("NES register strobe failed (updated kernel required)");
+        c.cache_valid = false;
+        return;
+    }
+    // KT-008 (Mindkids) decodes the extra registers at $5000 only.
+    // The pinned shared routine also writes $6000-$6003 for Coolboy:
+    // never emit those writes on the battery-backed KT-008 profile.
+    if (c.mapper == 224u) {
+        if (serial || data > 255u) unsupported();
+        if (address == 0xa001u && data == 0x80u) {
+            prg_register(0xa001u, 0u); // keep WRAM disabled
+            c.outer_initialized = true;
+        } else {
+            if (!c.outer_initialized) unsupported();
+            if (address >= 0x5000u && address <= 0x5003u) {
+                const unsigned reg = address & 3u;
+                if (c.chr_phase ? (reg != 0u || (data != 0u && data != 8u)) :
+                    (reg == 0u ? data >= 8u : reg == 1u ? data != 0x60u : data != 0u))
+                    unsupported();
+                cpu_mapper_register(CpuRegisterSpace::Expansion,
+                                    static_cast<uint16_t>(address), static_cast<uint8_t>(data));
+            } else if (address >= 0x6000u && address <= 0x6003u) {
+                return; // physical WRAM window, not a mapper register
+            } else if (address == 0x8000u && data == (c.chr_phase ? 2u : 6u)) {
+                c.register_select = data;
+                prg_register(0x8000u, static_cast<uint8_t>(data));
+            } else if (address == 0x8001u && c.register_select == (c.chr_phase ? 2u : 6u) &&
+                       data < (c.chr_phase ? c.chr_kib : c.prg_kib / 8u)) {
+                prg_register(0x8001u, static_cast<uint8_t>(data));
+                c.register_select = 0xffu;
+            } else unsupported();
+        }
         c.cache_valid = false;
         return;
     }

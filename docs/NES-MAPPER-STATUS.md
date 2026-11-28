@@ -1,5 +1,23 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Mindkids KT-008 (224) ROM-only (2026-11-28)
+
+- 186 von 195 Upstream-PRG-Switch-Faellen (95,38 Prozent).
+- 224: ausschliesslich Kataloggeometrien 256/256 KiB oder
+  1024 KiB PRG / 8 KiB CHR-RAM, Submapper 0, 8 KiB NVRAM.
+  Nur 5000-5003 physisch ausgeben; alle duplizierten 6000-
+  6003-Writes unterdruecken. A001=0 statt 80. Keine
+  SRAM-Lese-/Schreibfunktion, kein IRQ, keine Flashbefehle.
+- Pinned Sanni-Bankloops unveraendert. FCEUmm 268.c
+  (MINDKIDS_Init, Submapper 1), Mesen2 MMC3_224.h:
+  beide Dekodierungen ergeben fuer diese Geometrien dieselbe
+  ROM-Seitenfolge. Echte ASIC-Varianten und Timing pruefen.
+- Zwei Mock-Profile mit Payload, Header, exaktem Registertrace,
+  schreibfreier Probe und Batteriesperre. Andere Geometrien
+  gesperrt. Keine Aenderung an Upstream, Generator, Patchliste,
+  Kernel oder master. Build, Mock-Lauf und Hardwaretests offen.
+
+
 ## NewStar 331 und Namco-Alias 532 (2026-11-28)
 
 - 185 von 195 Upstream-PRG-Switch-Faellen (94,87 Prozent).

@@ -151,7 +151,7 @@ bool valid_geometry(unsigned prg, unsigned chr)
 bool battery_rom_only(unsigned mapper, unsigned submapper, unsigned prg, unsigned chr)
 {
     return (mapper == 35u || mapper == 153u || mapper == 159u ||
-            mapper == 168u || mapper == 245u || mapper == 246u) &&
+            mapper == 168u || mapper == 245u || mapper == 246u || mapper == 224u) &&
            retrode3::nesmapper::geometry(mapper, submapper, prg, chr);
 }
 bool manual_battery_allowed(unsigned mapper, unsigned submapper,
@@ -160,7 +160,7 @@ bool manual_battery_allowed(unsigned mapper, unsigned submapper,
     // These boards inherently carry nonvolatile memory; do not generate
     // a misleading header with the battery flag cleared.
     if (mapper == 35u || mapper == 153u || mapper == 159u ||
-        mapper == 168u || mapper == 245u || mapper == 246u)
+        mapper == 168u || mapper == 245u || mapper == 246u || mapper == 224u)
         return battery && battery_rom_only(mapper, submapper, prg, chr);
     return mapper == 0u || !battery;
 }
@@ -499,7 +499,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
         (mirroring == 1 ? 1u : 0u) | (battery ? 2u : 0u) |
         (mirroring == 2 ? 8u : 0u));
     header[7] = static_cast<unsigned char>(mapper & 0xf0u);
-    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u || mapper == 55u || mapper == 153u || mapper == 159u || mapper == 35u || mapper == 168u || mapper == 245u || mapper == 246u) {
+    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u || mapper == 55u || mapper == 153u || mapper == 159u || mapper == 35u || mapper == 168u || mapper == 245u || mapper == 246u || mapper == 224u) {
         // NES 2.0 is mandatory for mapper numbers above 255 even
         // when submapper is zero. Preserve all twelve mapper bits.
         if (submapper > 15u || mapper > 4095u)
@@ -518,6 +518,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     if (mapper == 35u) header[10] = 0x70u;
     if (mapper == 168u) { header[11] = 0x99u; header[6] |= 1u; } // factory 32K + 32K NVRAM
     if (mapper == 245u) { header[10] = 0x70u; header[11] = 7u; }
+    if (mapper == 224u) { header[10] = 0x70u; if (!chr) header[11] = 7u; }
     if (mapper == 246u) header[10] = 0x50u; // 2 KiB battery-backed PRG-RAM.
     if (mapper == 55u) header[10] = 5u; // 2 KiB volatile PRG-RAM.
     if (mapper == 380u || mapper == 396u) header[11] = 7u; // 8 KiB CHR-RAM.
@@ -922,7 +923,7 @@ int capabilities_json_v3(char *out, size_t len, char *err, size_t cap)
                 sizes(p.chr_min, p.chr_max) + "},\"read_supported\":true}";
         }
         if (p.mapper == 35u || p.mapper == 153u || p.mapper == 159u ||
-            p.mapper == 168u || p.mapper == 245u || p.mapper == 246u)
+            p.mapper == 168u || p.mapper == 245u || p.mapper == 246u || p.mapper == 224u)
             rules += ",{\"when\":{\"mapper\":" + id +
                 ",\"battery\":false},\"read_supported\":false,"
                 "\"reason\":\"Board requires nonvolatile memory metadata; ROM read only\"}";

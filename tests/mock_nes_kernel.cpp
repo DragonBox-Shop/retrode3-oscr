@@ -43,6 +43,7 @@ unsigned pegasus_outer = 0u, pegasus_inner = 0u;
 unsigned jy91_prg = 0u, jy91_chr = 0u;
 unsigned ks175_pending = 0u, ks175_prg = 0u;
 unsigned ns331_ctrl = 0u, ns331_regs[2] = {};
+unsigned mk224_regs[4] = {}; bool mk224_wram_disabled = false;
 unsigned ce246_prg[4] = {63u, 63u, 63u, 63u}, ce246_chr[4] = {};
 unsigned fds43_bank = 0u; bool fds43_swap = false;
 unsigned smd172_prg = 0u;
@@ -126,7 +127,7 @@ unsigned outer_chr_bank(unsigned inner)
 }
 bool family_mmc3(unsigned m)
 {
-    return m == 245 || m == 64 || m == 76 || m == 88 || m == 95 || m == 118 ||
+    return m == 224 || m == 245 || m == 64 || m == 76 || m == 88 || m == 95 || m == 118 ||
            m == 119 || m == 154 || m == 158;
 }
 bool family_direct(unsigned m)
@@ -359,6 +360,14 @@ void init()
 }
 unsigned char mapped_prg(unsigned address)
 {
+    if (mapper == 224) {
+        // Independent KT-008 mapping: D2 of R0 is PRG A19 for the
+        // approved 1 MiB geometry, low six bits from MMC3 R6.
+        unsigned bank = address < 0xa000u ? (mmc_prg_bank & 63u) :
+            (address < 0xc000u ? 0u : (address < 0xe000u ? 62u : 63u));
+        bank |= (mk224_regs[0] & 4u) << 4;
+        return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
+    }
     if (mapper == 331) {
         unsigned outer = (ns331_ctrl & 3u) << 3;
         unsigned page = (ns331_ctrl & 8u) ?
@@ -618,6 +627,8 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 224 && address >= 0x1000u && address < 0x1400u)
+        return rom_chr[(mmc_chr_bank * 1024u + (address & 0x3ffu)) % chr_size];
     if (mapper == 331) {
         unsigned bank = ((ns331_ctrl & 3u) << 5) | (ns331_regs[address >> 12] >> 3);
         return rom_chr[(bank * 4096u + (address & 0xfffu)) % chr_size];
@@ -846,7 +857,7 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         return 1;
     }
     if (mode != NES_MODE_PRG ||
-        (address < 0x8000u && mapper != 268 && mapper != 5 &&
+        (address < 0x8000u && mapper != 224 && mapper != 268 && mapper != 5 &&
          mapper != 16 && !family_outer(mapper) && !family_low(mapper) &&
          !(mapper == 28 && address == 0x5000u)))
         return -1;
@@ -930,6 +941,17 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     if (mapper == 246) {
         if (address == 0x6000u && value < 64u) ce246_prg[0] = value;
         else if (address >= 0x6004u && address <= 0x6007u) ce246_chr[address & 3u] = value;
+        else return -1;
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
+    if (mapper == 224) {
+        if (address == 0xa001u && value == 0u) mk224_wram_disabled = true;
+        else if (!mk224_wram_disabled) return -1;
+        else if (address >= 0x5000u && address <= 0x5003u) mk224_regs[address & 3u] = value;
+        else if (address == 0x8000u && (value == 2u || value == 6u)) mmc_mode = value;
+        else if (address == 0x8001u && mmc_mode == 6u) mmc_prg_bank = value;
+        else if (address == 0x8001u && mmc_mode == 2u) mmc_chr_bank = value;
         else return -1;
         record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
         return 1;

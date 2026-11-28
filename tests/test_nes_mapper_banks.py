@@ -256,7 +256,7 @@ class TestNesMapperBanks(unittest.TestCase):
         schema = cap["selection_schema"]
         field = next(f for f in schema["fields"] if f["id"] == "mapper")
         self.assertEqual(set(v["value"] for v in field["values"]
-                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52, 55, 56, 57, 58, 59, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 75, 76, 77, 78, 79, 80, 82, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 104, 107, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 122, 125, 126, 134, 140, 142, 144, 146, 148, 152, 153, 154, 155, 157, 158, 159, 162, 163, 168, 174, 175, 176, 177, 178, 180, 182, 184, 185, 189, 196, 200, 201, 202, 203, 206, 207, 209, 210, 211, 212, 213, 214, 221, 225, 226, 227, 228, 229, 232, 235, 236, 237, 240, 241, 242, 245, 246, 248, 255, 261, 268, 272, 286, 288, 289, 290, 312, 314, 315, 319, 331, 332, 351, 366, 380, 396, 399, 422, 446, 470, 519, 532, 534, 552})
+                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52, 55, 56, 57, 58, 59, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 75, 76, 77, 78, 79, 80, 82, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 104, 107, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 122, 125, 126, 134, 140, 142, 144, 146, 148, 152, 153, 154, 155, 157, 158, 159, 162, 163, 168, 174, 175, 176, 177, 178, 180, 182, 184, 185, 189, 196, 200, 201, 202, 203, 206, 207, 209, 210, 211, 212, 213, 214, 221, 224, 225, 226, 227, 228, 229, 232, 235, 236, 237, 240, 241, 242, 245, 246, 248, 255, 261, 268, 272, 286, 288, 289, 290, 312, 314, 315, 319, 331, 332, 351, 366, 380, 396, 399, 422, 446, 470, 519, 532, 534, 552})
 
     def test_bank_order_and_crc_for_mappers_2_3_4_7(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
@@ -1246,6 +1246,53 @@ class TestNesMapperBanks(unittest.TestCase):
             selection["parameters"]["battery"] = True
             job["output"] += ".blocked"
             events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(log))
+
+    def test_mindkids224_rom_only(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for p, c in ((256, 256), (1024, 0)):
+            name = "mindkids224-%d" % p
+            selection = self.v3_override(p, c)
+            selection["parameters"].update(mapper=224, battery=True)
+            log = os.path.join(self.temp.name, name + ".writes")
+            output = os.path.join(self.temp.name, name + ".nes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(224, [{"command": "probe", "core": "nes",
+                                        "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(224, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (p, c, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(224, p, c)[16:])
+            self.assertEqual(actual[6] & 2, 2)
+            self.assertEqual(actual[7] & 12, 8)
+            self.assertEqual(actual[10], 0x70)
+            self.assertEqual(actual[11], 0 if c else 7)
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split())
+                          for line in handle if line.strip()]
+            expected = [(0xa001, 0, 10)]
+            for i in range(p // 8):
+                expected.extend([(0x5000, (i & 0x70) >> 4, 10),
+                                 (0x5001, 0x60, 10), (0x5002, 0, 10), (0x5003, 0, 10),
+                                 (0x8000, 6, 10), (0x8001, i, 10)])
+            if c:
+                expected.append((0xa001, 0, 10))
+                for i in range(c):
+                    expected.extend([(0x5000, (i & 0x380) >> 4, 10),
+                                     (0x8000, 2, 10), (0x8001, i, 10)])
+            self.assertEqual(writes, expected)
+            os.unlink(log)
+            selection["parameters"]["battery"] = False
+            job["output"] += ".blocked"
+            events = self.run_cli(224, [job], env)
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
 
