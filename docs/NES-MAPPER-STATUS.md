@@ -1,5 +1,35 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Adress-Latches und Low-Address-Register (2026-11-28)
+
+- Neun weitere Mapper-IDs: 31, 38, 58, 61, 86, 140, 200, 202, 212.
+  Insgesamt 75 von 195 Upstream-PRG-IDs fuer eingeschraenkte ROM-Profile.
+- AddressLatch: genaue Sanni-Adresse beibehalten, Datenbyte ohne
+  funktionale Bedeutung durch aktuell gelesenen ROM-Wert ersetzen.
+  Damit kein Datenbuskonflikt durch absichtlich abweichende Werte,
+  keine Adressverlagerung. Nur dokumentierte adressbasierte Mapper.
+  61 vorerst nur 512 KiB PRG / CHR-RAM; 200/212 max. 128 KiB PRG.
+- LowLatch: nur die spezifischen ROM-Bankregister 5FF8-5FFF (31),
+  7000 (38) oder 6000 (86/140). Keine generische WRAM-Freigabe.
+  86: Sprachsteuerung an 7000 wird nie angesprochen. Batterie-
+  Sperren bleiben. Submapper 0, begrenzte Zweierpotenz-Geometrien.
+- Quellen: https://www.nesdev.org/wiki/INES_Mapper_031 ,
+  https://www.nesdev.org/wiki/INES_Mapper_061 ,
+  https://www.nesdev.org/wiki/INES_Mapper_086 ,
+  https://www.nesdev.org/wiki/INES_Mapper_200 ,
+  https://www.nesdev.org/wiki/INES_Mapper_202 ,
+  https://www.nesdev.org/wiki/INES_Mapper_212 .
+  58: https://forums.nesdev.org/viewtopic.php?t=14767 .
+- Sanni-Original, Generator und Patchliste unveraendert. Neue
+  Mock-Modelle pruefen komplette Payloads, schreibfreie Probe,
+  exakte Adressfolge, Datenbuskonflikte und Batteriesperre.
+  Build/CI und physische Tests noch offen. Timing-Audit muss auch
+  den zusaetzlichen ROM-Read vor Adress-Latch-Writes beruecksichtigen.
+- 63/228: nicht-zweierpotente PRG-Geometrien; weitere Multicarts
+  mit kombinierten Adress-/Datenregistern, Flash oder speziellen
+  M2-Pulsen bleiben vorerst gesperrt.
+
+
 ## MMC3 Outer-Bank-Familie (2026-11-28)
 
 - 10 weitere Mapper-IDs: 12, 37, 44, 47, 49, 115, 116, 134, 248, 351.

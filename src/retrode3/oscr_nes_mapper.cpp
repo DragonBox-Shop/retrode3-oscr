@@ -190,6 +190,15 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {134, "MMC3 T4A54A", "mmc3-outer", RegisterFamily::OuterMmc3, 512, 512, 512, 512},
         {248, "Kasheng MMC3 alias", "mmc3-outer", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
         {351, "Techline XB multicart", "mmc3-outer", RegisterFamily::OuterMmc3, 512, 512, 512, 512},
+        {31, "NSF cartridge / Mapper 31", "nsf-cart", RegisterFamily::LowLatch, 32, 1024, 0, 0},
+        {38, "Bit Corp PCI556", "bitcorp38", RegisterFamily::LowLatch, 128, 128, 32, 32},
+        {58, "Address latch multicart", "multicart58", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {61, "NTDEC / GS-2017 multicart", "multicart61", RegisterFamily::AddressLatch, 512, 512, 0, 0},
+        {86, "Jaleco JF-13", "jaleco86", RegisterFamily::LowLatch, 128, 128, 64, 64},
+        {140, "Jaleco JF-11/14", "jaleco140", RegisterFamily::LowLatch, 128, 128, 32, 128},
+        {200, "NROM-128 multicart", "multicart200", RegisterFamily::AddressLatch, 32, 128, 16, 64},
+        {202, "150-in-1 multicart", "multicart202", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {212, "Super HiK multicart", "multicart212", RegisterFamily::AddressLatch, 32, 128, 16, 64},
     };
     count = sizeof(profiles) / sizeof(profiles[0]);
     return profiles;
@@ -448,6 +457,72 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
                         static_cast<uint16_t>(address), static_cast<uint8_t>(data));
 }
 
+// Address-only latches must retain the exact upstream CPU address.
+// The data lines are not decoded on these approved board variants.
+// Match the ROM byte at that address instead of relocating the write.
+static void address_latch_write(GeneratedContext &c, unsigned address, unsigned data)
+{
+    if (data != 0u || address < 0x8000u || address > 0xffffu) unsupported();
+    bool allowed = false;
+    switch (c.mapper) {
+    case 58:
+        allowed = c.chr_phase ? (address & ~0x38u) == 0x8000u :
+                               (address & ~6u) == 0x8000u;
+        break;
+    case 61:
+        // Only PRG-only boards: Sanni selects NROM-128, with A5
+        // choosing A14 and A0-A3 choosing the upper PRG lines.
+        allowed = !c.chr_phase && (address & ~0x2fu) == 0x8010u;
+        break;
+    case 200: case 212:
+        allowed = (address & ~7u) == 0x8000u;
+        break;
+    case 202:
+        allowed = (address & ~0x0eu) == 0x8000u;
+        break;
+    default: break;
+    }
+    if (!allowed) unsupported();
+    uint16_t a = static_cast<uint16_t>(address);
+    const uint8_t same = ReadBus().nes_byte(a, NesSpace::Prg);
+    prg_register(a, same);
+    c.cache_valid = false;
+}
+
+// These boards decode a mapper register in CPU expansion or in place
+// of WRAM. Only the exact original ROM-bank ports are accepted.
+static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data)
+{
+    bool allowed = false;
+    switch (c.mapper) {
+    case 31:
+        allowed = !c.chr_phase && address >= 0x5ff8u &&
+                  address <= 0x5fffu && data < c.prg_kib / 4u;
+        break;
+    case 38:
+        allowed = address == 0x7000u &&
+                  (c.chr_phase ? (data < 16u && !(data & 3u)) : data < 4u);
+        break;
+    case 86:
+        // Do not access the adjacent speech control port at $7000.
+        allowed = address == 0x6000u &&
+                  (c.chr_phase ? (data & ~0x43u) == 0u :
+                                 (data < 0x40u && !(data & 15u)));
+        break;
+    case 140:
+        allowed = address == 0x6000u &&
+                  (c.chr_phase ? data < c.chr_kib / 8u :
+                                 (data < 0x40u && !(data & 15u)));
+        break;
+    default: break;
+    }
+    if (!allowed) unsupported();
+    cpu_mapper_register(address < 0x6000u ? CpuRegisterSpace::Expansion :
+                        CpuRegisterSpace::WramOverlay,
+                        static_cast<uint16_t>(address), static_cast<uint8_t>(data));
+    c.cache_valid = false;
+}
+
 void generated_write(unsigned address, unsigned data, bool serial)
 {
     GeneratedContext &c = context();
@@ -506,6 +581,12 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 if ((address != 0xa000u && address != 0xb000u && address != 0xc000u) ||
                     data >= (address == 0xa000u ? 16u : 32u)) unsupported();
                 break;
+            case RegisterFamily::AddressLatch:
+                address_latch_write(c, address, data);
+                return;
+            case RegisterFamily::LowLatch:
+                low_latch_write(c, address, data);
+                return;
             case RegisterFamily::OuterMmc3: unsupported(); break; // handled above
             case RegisterFamily::Mmc3:
                 if (address == 0xa001u && data == 0x80u) return;

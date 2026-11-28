@@ -255,7 +255,7 @@ class TestNesMapperBanks(unittest.TestCase):
         schema = cap["selection_schema"]
         field = next(f for f in schema["fields"] if f["id"] == "mapper")
         self.assertEqual(set(v["value"] for v in field["values"]
-                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 16, 18, 19, 21, 22, 24, 25, 26, 27, 28, 30, 32, 33, 37, 44, 47, 48, 49, 64, 65, 66, 68, 69, 70, 71, 76, 78, 85, 88, 89, 90, 94, 95, 112, 115, 116, 117, 118, 119, 134, 148, 152, 154, 157, 158, 180, 206, 209, 210, 211, 241, 248, 268, 351})
+                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 16, 18, 19, 21, 22, 24, 25, 26, 27, 28, 30, 31, 32, 33, 37, 38, 44, 47, 48, 49, 58, 61, 64, 65, 66, 68, 69, 70, 71, 76, 78, 85, 86, 88, 89, 90, 94, 95, 112, 115, 116, 117, 118, 119, 134, 140, 148, 152, 154, 157, 158, 180, 200, 202, 206, 209, 210, 211, 212, 241, 248, 268, 351})
 
     def test_bank_order_and_crc_for_mappers_2_3_4_7(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
@@ -563,6 +563,67 @@ class TestNesMapperBanks(unittest.TestCase):
             if mapper == 47:
                 self.assertEqual(set((addr, value) for addr, value, mode in writes
                                      if addr < 0x8000), {(0x6000, 0), (0x6000, 1)})
+            os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", (mapper, events))
+            self.assertFalse(os.path.exists(log))
+
+    def test_address_and_low_latch_profiles(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c in ((31, 32, 0), (31, 1024, 0), (38, 128, 32),
+                             (58, 128, 64), (61, 512, 0), (86, 128, 64),
+                             (140, 128, 32), (140, 128, 128),
+                             (200, 128, 64), (202, 128, 64), (212, 32, 16),
+                             (212, 128, 64)):
+            name = "latch-%d-%d-%d" % (mapper, p, c)
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual, fixture_rom(mapper, p, c), mapper)
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split())
+                          for line in handle if line.strip()]
+            self.assertTrue(writes)
+            self.assertTrue(all(mode == 10 for addr, value, mode in writes))
+            if mapper == 31:
+                self.assertEqual(writes, [(0x5ff8 + (i & 7), i, 10)
+                                          for i in range(p // 4)])
+            elif mapper in (38, 86, 140):
+                self.assertTrue(all(addr == (0x7000 if mapper == 38 else 0x6000)
+                                    for addr, value, mode in writes))
+            else:
+                # The mock independently refuses any data bus conflict.
+                # Also verify exact address order, including CHR phase.
+                if mapper == 58:
+                    expected = [0x8000 + i for i in range(0, p // 16, 2)]
+                    expected += [0x8000 + (i << 3) for i in range(c // 8)]
+                elif mapper == 61:
+                    expected = [0x8010 | ((i & 1) << 5) | (i >> 1)
+                                for i in range(p // 16)]
+                elif mapper == 202:
+                    expected = [0x8000 | (i << 1)
+                                for i in range(p // 16)]
+                    expected += [0x8000 | (i << 1) for i in range(c // 8)]
+                else:
+                    expected = [0x8000 + i for i in range(p // 16)]
+                    expected += [0x8000 + i for i in range(c // 8)]
+                self.assertEqual([addr for addr, value, mode in writes], expected)
             os.unlink(log)
             selection["parameters"]["battery"] = True
             job["output"] += ".blocked"

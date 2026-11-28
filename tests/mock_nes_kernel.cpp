@@ -12,6 +12,15 @@ unsigned prg_size = 16384, chr_size = 8192;
 unsigned mapper = 0, ux_bank = 0, cn_bank = 0, ax_bank = 0;
 unsigned mmc_mode = 0, mmc_prg_bank = 0, mmc_chr_bank = 0;
 unsigned family_chr[8] = {};
+bool family_address(unsigned m)
+{
+    return m == 58 || m == 61 || m == 200 || m == 202 || m == 212;
+}
+bool family_low(unsigned m)
+{
+    return m == 31 || m == 38 || m == 86 || m == 140;
+}
+unsigned nsf_banks[8] = {0, 0, 0, 0, 0, 0, 0, 255};
 bool family_outer(unsigned m)
 {
     switch (m) {
@@ -77,7 +86,7 @@ bool family_latch(unsigned m)
 }
 bool family_new(unsigned m)
 {
-    return family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
+    return family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
            family_direct(m) || family_latch(m) || m == 28 ||
            m == 5 || m == 16 || m == 19 || m == 157;
 }
@@ -275,6 +284,15 @@ void init()
 unsigned char mapped_prg(unsigned address)
 {
     unsigned offset = address - 0x8000u;
+    if (mapper == 31)
+        return rom_prg[(nsf_banks[offset >> 12] * 4096u + (offset & 0xfffu)) % prg_size];
+    if (family_address(mapper)) {
+        if (mapper == 58)
+            return rom_prg[(ax_bank * 32768u + offset) % prg_size];
+        return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
+    }
+    if (family_low(mapper))
+        return rom_prg[(ax_bank * 32768u + offset) % prg_size];
     if (mapper == 1) {
         unsigned bank = address < 0xc000u ? mmc1_bank : prg_size / 16384u - 1u;
         if (prg_size == 512u * 1024u) {
@@ -352,6 +370,8 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (family_address(mapper) || family_low(mapper))
+        return rom_chr[(cn_bank * 8192u + address) % chr_size];
     if (mapper == 1)
         return rom_chr[((mmc1_chr & 0x1eu) * 4096u + address) % chr_size];
     if (mapper == 3 || mapper == 11 || mapper == 66)
@@ -445,7 +465,8 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     init();
     if (!buf || mode != NES_MODE_PRG || size != 1 ||
         (address < 0x8000u && mapper != 268 && mapper != 5 &&
-         mapper != 16 && !family_outer(mapper) && !(mapper == 28 && address == 0x5000u)))
+         mapper != 16 && !family_outer(mapper) && !family_low(mapper) &&
+         !(mapper == 28 && address == 0x5000u)))
         return -1;
     const char *fault = std::getenv("RETRODE_MOCK_NES_WRITE_FAIL");
     if (fault) return -1;
@@ -543,6 +564,58 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         else if (mapper == 351 && address >= 0x5000u && address <= 0x5002u)
             outer_reg[address & 3u] = value;
         else return -1;
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
+    if (family_address(mapper)) {
+        // Deliberately model contention on these fixtures: a relocated
+        // address or a nonmatching data value cannot pass this bus.
+        if (address < 0x8000u || mapped_prg(address) != value) return -1;
+        switch (mapper) {
+        case 58:
+            if (address & 0x40u) return -1; // fixture only uses NROM-256
+            ax_bank = (address & 7u) >> 1;
+            cn_bank = (address >> 3) & 7u;
+            break;
+        case 61:
+            if (!(address & 0x10u)) return -1;
+            ux_bank = ((address & 15u) << 1) | ((address >> 5) & 1u);
+            break;
+        case 200: case 212:
+            ux_bank = cn_bank = address & 7u;
+            break;
+        case 202:
+            if ((address & 9u) == 9u) return -1;
+            ux_bank = cn_bank = (address >> 1) & 7u;
+            break;
+        default: return -1;
+        }
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
+    if (family_low(mapper)) {
+        switch (mapper) {
+        case 31:
+            if (address < 0x5ff8u || address > 0x5fffu) return -1;
+            nsf_banks[address & 7u] = value;
+            break;
+        case 38:
+            if (address != 0x7000u || value >= 16u) return -1;
+            ax_bank = value & 3u;
+            cn_bank = (value >> 2) & 3u;
+            break;
+        case 86:
+            if (address != 0x6000u || (value & ~0x73u)) return -1;
+            ax_bank = (value >> 4) & 3u;
+            cn_bank = (value & 3u) | ((value & 0x40u) >> 4);
+            break;
+        case 140:
+            if (address != 0x6000u || value >= 64u) return -1;
+            ax_bank = (value >> 4) & 3u;
+            cn_bank = value & 15u;
+            break;
+        default: return -1;
+        }
         record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
         return 1;
     }
