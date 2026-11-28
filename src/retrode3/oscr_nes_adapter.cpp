@@ -832,22 +832,45 @@ int capabilities_json_v3(char *out, size_t len, char *err, size_t cap)
         const retrode3::nesmapper::GeometryPair *pairs =
             retrode3::nesmapper::family_exact_geometries(p.mapper, pair_count);
         if (pair_count) {
+            // A PRG size can have multiple approved CHR sizes, e.g.
+            // mapper 42 with CHR RAM or ROM. Emit one rule per PRG size.
             std::string prgs("[");
             std::string chrs("[");
             for (std::size_t j = 0; j < pair_count; ++j) {
-                if (j) { prgs += ","; chrs += ","; }
-                prgs += std::to_string(pairs[j].prg_kib);
-                chrs += std::to_string(pairs[j].chr_kib);
+                bool new_prg = true, new_chr = true;
+                for (std::size_t n = 0; n < j; ++n) {
+                    if (pairs[n].prg_kib == pairs[j].prg_kib) new_prg = false;
+                    if (pairs[n].chr_kib == pairs[j].chr_kib) new_chr = false;
+                }
+                if (new_prg) {
+                    if (prgs.size() > 1) prgs += ",";
+                    prgs += std::to_string(pairs[j].prg_kib);
+                }
+                if (new_chr) {
+                    if (chrs.size() > 1) chrs += ",";
+                    chrs += std::to_string(pairs[j].chr_kib);
+                }
             }
             rules += ",{\"when\":{\"mapper\":" + id +
                 "},\"allow\":{\"submapper\":" + submappers +
                 ",\"prg_kib\":" + prgs + "],\"chr_kib\":" + chrs +
                 "]},\"read_supported\":true}";
-            for (std::size_t j = 0; j < pair_count; ++j)
+            for (std::size_t j = 0; j < pair_count; ++j) {
+                bool first_prg = true;
+                for (std::size_t n = 0; n < j; ++n)
+                    if (pairs[n].prg_kib == pairs[j].prg_kib) first_prg = false;
+                if (!first_prg) continue;
+                std::string choices("[");
+                for (std::size_t n = j; n < pair_count; ++n)
+                    if (pairs[n].prg_kib == pairs[j].prg_kib) {
+                        if (choices.size() > 1) choices += ",";
+                        choices += std::to_string(pairs[n].chr_kib);
+                    }
                 rules += ",{\"when\":{\"mapper\":" + id +
                     ",\"prg_kib\":" + std::to_string(pairs[j].prg_kib) +
-                    "},\"allow\":{\"chr_kib\":[" +
-                    std::to_string(pairs[j].chr_kib) + "]},\"read_supported\":true}";
+                    "},\"allow\":{\"chr_kib\":" +
+                    choices + "]},\"read_supported\":true}";
+            }
         } else {
             rules += ",{\"when\":{\"mapper\":" + id +
                 "},\"allow\":{\"submapper\":" + submappers + ",\"prg_kib\":" +
