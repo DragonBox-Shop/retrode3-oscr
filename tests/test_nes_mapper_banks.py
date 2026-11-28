@@ -1163,6 +1163,54 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
 
+    def test_bnrom_study_and_oeka_latches(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, sub, p in ((34, 2, 64), (34, 2, 128),
+                               (39, 0, 1024), (96, 0, 128)):
+            name = "prg-latch-%d-%d" % (mapper, p)
+            selection = self.v3_override(p, 0)
+            selection["parameters"].update(mapper=mapper, submapper=sub)
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": "0",
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, p, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, 0)[16:])
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            self.assertEqual([v for addr, v, mode in writes], list(range(p // 32)))
+            self.assertTrue(all(addr >= 0x8000 and mode == 10
+                                for addr, v, mode in writes))
+            if mapper == 34:
+                self.assertEqual(actual[8], 0x20)
+                self.assertEqual(actual[11], 7)
+            if mapper == 96:
+                self.assertEqual(actual[7] & 12, 8)
+                self.assertEqual(actual[11], 9)
+                self.assertEqual(actual[6] & 9, 1)
+            os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(log))
+            if mapper == 34:
+                selection["parameters"].update(battery=False, submapper=1)
+                job["output"] += ".nina"
+                events = self.run_cli(mapper, [job], env)
+                self.assertEqual(events[-1]["event"], "error", events)
+                self.assertFalse(os.path.exists(log))
+
     def test_mmc3_fk23c_mrcm_gn45_profiles(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
         for mapper, sub, p, c in ((176, 0, 256, 128), (176, 0, 512, 512),

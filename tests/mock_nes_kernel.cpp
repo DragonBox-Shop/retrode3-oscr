@@ -100,7 +100,7 @@ bool family_direct(unsigned m)
 }
 bool family_latch(unsigned m)
 {
-    return m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
+    return m == 34 || m == 39 || m == 96 || m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
            m == 30 || m == 78 || m == 94 || m == 107 || m == 148 || m == 203;
 }
 bool family_new(unsigned m)
@@ -400,7 +400,8 @@ unsigned char mapped_prg(unsigned address)
     if (mapper == 203)
         return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
     if (family_latch(mapper)) {
-        if (mapper == 15 || mapper == 77 || mapper == 241 || mapper == 148)
+        if (mapper == 34 || mapper == 39 || mapper == 96 ||
+            mapper == 15 || mapper == 77 || mapper == 241 || mapper == 148)
             return rom_prg[(ax_bank * 32768u + offset) % prg_size];
         unsigned bank;
         if (mapper == 180)
@@ -1031,6 +1032,8 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             ux_bank = value & 7u;
             cn_bank = value >> 4;
         } else if (mapper == 180) ux_bank = value & 7u;
+        else if (mapper == 34 || mapper == 96) ax_bank = value & 3u;
+        else if (mapper == 39) ax_bank = value & 31u;
         else if (mapper == 241) ax_bank = value & 15u;
         else {
             ux_bank = (value >> 4) & 7u;

@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {34, "BNROM (ROM read)", "bnrom34", RegisterFamily::Latch, 64, 128, 0, 0},
+        {39, "Study and Game multicart", "multicart39", RegisterFamily::Latch, 1024, 1024, 0, 0},
+        {96, "Oeka Kids", "oekakids96", RegisterFamily::Latch, 128, 128, 0, 0},
         {176, "FK23C MMC3", "fk23c", RegisterFamily::OuterMmc3, 256, 512, 128, 512},
         {196, "MRCM MMC3 rewired", "mmc3-196", RegisterFamily::OuterMmc3, 128, 128, 128, 256},
         {366, "GN45 MMC3 multicart", "gn45", RegisterFamily::OuterMmc3, 512, 512, 512, 512},
@@ -267,6 +270,7 @@ const FamilyProfile *family_profile(unsigned mapper)
 unsigned family_submapper_mask(unsigned mapper)
 {
     switch (mapper) {
+    case 34: return 1u << 2; // explicit BNROM, not NINA-001.
     case 196: return (1u << 1) | (1u << 2); // physical A1/A2 wiring, normal PRG banking only.
     case 242: return 1u << 1; // ET-113 two-chip board only.
     case 116: return 7u; // Huang-1/2 single-game MMC3 mode, not reset multicart.
@@ -475,6 +479,8 @@ static bool latch_register_allowed(unsigned mapper, unsigned data)
     case 70: case 152: return (data & ~0x7fu) == 0;
     case 89: return (data & ~0xf7u) == 0;
     case 180: return data < 8u;
+    case 34: case 96: return data < 4u;
+    case 39: return data < 32u;
     case 241: return data < 16u;
     case 30: return data < 32u;
     case 78: return (data & ~0xf7u) == 0;
@@ -1059,6 +1065,18 @@ void generated_write(unsigned address, unsigned data, bool serial)
                     unsupported();
                 break;
             case RegisterFamily::Latch:
+                // BNROM shares an upstream case with NINA-001. The
+                // NINA register at $7FFD is not a BNROM bank latch;
+                // suppress it on the explicitly selected BNROM profile.
+                if (c.mapper == 34u && address == 0x7ffdu) {
+                    if (c.submapper != 2u || c.chr_phase ||
+                        data >= c.prg_kib / 32u) unsupported();
+                    return;
+                }
+                if (c.mapper == 34u || c.mapper == 39u || c.mapper == 96u) {
+                    if (c.chr_phase || address != 0x8000u ||
+                        data >= c.prg_kib / 32u) unsupported();
+                }
                 // These reviewed discrete boards decode the whole PRG
                 // write window. Select an equal ROM byte in the current
                 // mapping, never a conflicting fallback address.

@@ -1,5 +1,33 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## BNROM, Study and Game und Oeka Kids (2026-11-28)
+
+- Drei weitere Mapper-IDs: 34, 39, 96. 128 von 195 Upstream-
+  PRG-Switch-IDs mit begrenzten Freigaben.
+- 34: nur expliziter Submapper 2 (BNROM), 64/128 KiB PRG,
+  CHR-RAM. Upstream-NINA-Zugriff 7FFD wird im HAL unterdrueckt;
+  keine WRAM-Writes. NINA-001 und uneindeutiger Submapper 0
+  bleiben gesperrt. Manueller NES2-Header mit 8 KiB CHR-RAM.
+- 39: 1024 KiB PRG / CHR-RAM, 32-KiB-Latch laut Mesen2
+  Unlicensed/Mapper39.h; historische Mapper-241/58-Zuordnungen
+  nicht automatisch gleichsetzen. Manuelles Profil.
+- 96: 128 KiB PRG / 32 KiB CHR-RAM, Oeka Kids. Nur D0/D1
+  fuer PRG, kein CHR-RAM-Dump. Manueller NES2-Header mit
+  32 KiB CHR-RAM und vertikalem Mirroring.
+- Alle drei verwenden den vorhandenen konfliktfreien Latch-Pfad
+  und Sannis originale 32-KiB-PRG-Schleife. Batterie gesperrt.
+  Vier Mock-Konfigurationen mit Payload, Registerwerten, Header,
+  schreibfreier Probe und Batteriesperre; NINA-Negativtest.
+- 227 bleibt offen: Upstream maskiert PRG-Bank mit 0x0F,
+  die dokumentierte 1-MiB-Platine braucht zusaetzlich A8.
+- Quellen: https://www.nesdev.org/wiki/INES_Mapper_034 ,
+  https://www.nesdev.org/wiki/INES_Mapper_096 ,
+  https://www.nesdev.org/wiki/INES_Mapper_227 ,
+  Mesen2 Unlicensed/Mapper39.h und Mapper227.h.
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und physische Tests noch offen.
+
+
 ## FK23C, MRCM und GN45 MMC3-Nachbauten (2026-11-28)
 
 - Drei weitere Mapper-IDs: 176, 196, 366. 125 von 195

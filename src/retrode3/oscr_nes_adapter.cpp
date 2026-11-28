@@ -480,7 +480,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
         (mirroring == 1 ? 1u : 0u) | (battery ? 2u : 0u) |
         (mirroring == 2 ? 8u : 0u));
     header[7] = static_cast<unsigned char>(mapper & 0xf0u);
-    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u) {
+    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u) {
         // NES 2.0 is mandatory for mapper numbers above 255 even
         // when submapper is zero. Preserve all twelve mapper bits.
         if (submapper > 15u || mapper > 4095u)
@@ -491,6 +491,11 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     // The currently approved manual SMD133 profile is specifically
     // 512 KiB PRG and 256 KiB volatile CHR RAM (64 << 12 bytes).
     if (mapper == 268u) header[11] = 0x0cu;
+    if (mapper == 34u) header[11] = 7u; // BNROM: 8 KiB CHR-RAM.
+    if (mapper == 96u) {
+        header[11] = 9u; // Oeka Kids: 32 KiB CHR-RAM.
+        header[6] = static_cast<unsigned char>((header[6] & ~9u) | 1u);
+    }
     if (mapper == 119u) header[11] = 7u; // TQROM includes 8 KiB CHR-RAM.
     if (mapper == 56u) header[10] = 7u; // KS7022C: 8 KiB volatile PRG RAM.
     if (mapper == 125u) { header[10] = 7u; header[11] = 7u; } // LH32 volatile RAM
