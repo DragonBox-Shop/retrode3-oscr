@@ -24,7 +24,7 @@ bool family_address(unsigned m)
 }
 bool family_low(unsigned m)
 {
-    return m == 36 || m == 91 || m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 43 || m == 36 || m == 91 || m == 41 || m == 162 || m == 163 || m == 178 || m == 46 || m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
@@ -41,6 +41,7 @@ unsigned realtec_outer = 0u, realtec_inner = 0u;
 unsigned multicart396_outer = 0u, multicart396_inner = 0u;
 unsigned pegasus_outer = 0u, pegasus_inner = 0u;
 unsigned jy91_prg = 0u, jy91_chr = 0u;
+unsigned fds43_bank = 0u; bool fds43_swap = false;
 unsigned txc36_stage = 0u, txc36_acc = 0u;
 bool txc36_invert = false, txc36_increment = false;
 unsigned cn185_enable = 0u; bool cn185_selected = false;
@@ -49,7 +50,7 @@ unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
 {
     switch (m) {
-    case 126: case 422: case 534: case 315:
+    case 52: case 126: case 422: case 534: case 315:
     case 12: case 37: case 44: case 45: case 47: case 49: case 115:
     case 116: case 134: case 176: case 196: case 248: case 351: case 366: return true;
     default: return false;
@@ -66,6 +67,7 @@ bool outer_writable = false;
 unsigned outer_prg_bank(unsigned inner)
 {
     switch (mapper) {
+    case 52: return (inner & 31u) | ((outer_reg[0] & 6u) << 4);
     case 126: case 422: case 534: {
         const unsigned mask = (outer_reg[0] & 0x40u) ? 15u : 31u;
         const unsigned base = ((outer_reg[0] << 4) & 0x70u) |
@@ -91,6 +93,7 @@ unsigned outer_prg_bank(unsigned inner)
 unsigned outer_chr_bank(unsigned inner)
 {
     switch (mapper) {
+    case 52: return (inner & 255u) | ((((outer_reg[0] >> 4) & 2u) | (outer_reg[0] & 4u)) << 7);
     case 126: case 422: case 534: {
         const unsigned r = outer_reg[0];
         const unsigned mask = (r & 0x80u) ? 127u : 255u;
@@ -349,6 +352,13 @@ void init()
 }
 unsigned char mapped_prg(unsigned address)
 {
+    if (mapper == 43) {
+        if (address >= 0x6000u && address < 0x8000u)
+            return rom_prg[(fds43_swap ? 0u : 2u) * 8192u + (address & 0x1fffu)];
+        const unsigned bank = address < 0xa000u ? 1u : address < 0xc000u ? 0u :
+            address < 0xe000u ? fds43_bank : (fds43_swap ? 8u : 9u);
+        return rom_prg[bank * 8192u + (address & 0x1fffu)];
+    }
     if (mapper == 55) {
         if (address >= 0x8000u) return rom_prg[address - 0x8000u];
         if (address >= 0x6000u && address < 0x7000u)
@@ -556,7 +566,7 @@ unsigned char mapped_prg(unsigned address)
 unsigned char mapped_chr(unsigned address)
 {
     if (mapper == 185) return cn185_selected ? rom_chr[address % chr_size] : 0xffu;
-    if (mapper == 40 || mapper == 55) return rom_chr[address % chr_size];
+    if (mapper == 40 || mapper == 43 || mapper == 55) return rom_chr[address % chr_size];
     if (mapper == 46)
         return rom_chr[((((cd46_outer & 0xf0u) >> 1) | ((cd46_inner & 0x70u) >> 4)) * 8192u + address) % chr_size];
     if (mapper == 114 || mapper == 182)
@@ -685,7 +695,7 @@ extern "C" int nes_read(std::uint16_t address, void *buf,
         }
         if (address < 0x8000u &&
             !(mapper == 55 && address >= 0x6000u && static_cast<unsigned>(address) + size <= 0x7000u) &&
-            !((mapper == 42 || mapper == 120 || mapper == 125) &&
+            !((mapper == 43 || mapper == 42 || mapper == 120 || mapper == 125) &&
               address >= 0x6000u && static_cast<unsigned>(address) + size <= 0x8000u))
             return -1;
         if (static_cast<unsigned>(address) + size > 0x10000u) return -1;
@@ -936,6 +946,8 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         else if (mapper == 315 && outer_writable && address == 0x6800u &&
                  !(value & ~10u) && (value & 6u) != 6u)
             outer_reg[0] = value;
+        else if (mapper == 52 && outer_writable && address == 0x6000u && !(value & 0xc8u))
+            outer_reg[0] = value;
         else if (mapper == 12 && address == 0x4132u) outer_reg[0] = value;
         else if (mapper == 37 && outer_writable && address == 0x6000u)
             outer_reg[0] = value & 7u;
@@ -1064,6 +1076,13 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 43: {
+            static const unsigned lut[8] = {4, 3, 5, 3, 6, 3, 7, 3};
+            if (address == 0x4022u && value < 8u) fds43_bank = lut[value];
+            else if (address == 0x4120u && value < 2u) fds43_swap = value != 0u;
+            else return -1;
+            break;
+        }
         case 36:
             if (address == 0x4101u) txc36_invert = (value & 0x10u) != 0;
             else if (address == 0x4102u) txc36_stage = (value >> 4) & 3u;
@@ -1112,8 +1131,8 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             else return -1;
             break;
         case 114: case 182:
-            if (address == 0x6000u && value == 0u) {}
-            else if (address == 0x6001u && value < 2u) scrambled_chr_outer = value;
+            if (mapper == 114 && address == 0x6000u && value == 0u) {}
+            else if (mapper == 114 && address == 0x6001u && value < 2u) scrambled_chr_outer = value;
             else if (address == 0xa000u && (value == 4u || value == 6u))
                 scrambled_select = value;
             else if (address == 0xc000u && scrambled_select == 4u) {

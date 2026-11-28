@@ -187,6 +187,8 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {245, "Waixing F003 (ROM only)", "waixing245", RegisterFamily::Mmc3, 512, 1024, 0, 0},
         {209, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {211, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
+        {52, "BMC Mario 7-in-1 (MMC3)", "mmc3-52", RegisterFamily::OuterMmc3, 512, 512, 512, 512},
+        {43, "YS-612 FDS conversion", "fds43", RegisterFamily::LowLatch, 80, 80, 8, 8},
         {126, "TEC9719 (swapped CHR lines)", "tec9719-126", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
         {422, "TEC9719 / ING003C", "tec9719-422", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
         {534, "ING-022", "ing022", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
@@ -334,6 +336,7 @@ unsigned family_submapper_mask(unsigned mapper)
 }
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
+    static const GeometryPair fds43[] = {{80, 8}};
     static const GeometryPair txc36[] = {{64, 64}, {128, 128}};
     static const GeometryPair pegasus[] = {{1280, 0}};
     static const GeometryPair malee[] = {{48, 8}};
@@ -351,6 +354,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 43: count = sizeof(fds43) / sizeof(fds43[0]); return fds43;
     case 36: count = sizeof(txc36) / sizeof(txc36[0]); return txc36;
     case 104: count = sizeof(pegasus) / sizeof(pegasus[0]); return pegasus;
     case 55: count = sizeof(malee) / sizeof(malee[0]); return malee;
@@ -583,7 +587,7 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
             // 37/47/49 replace PRG-RAM with a bank latch, and the
             // MMC3 RAM-write-enable output gates that latch.
             if (mapper == 37u || mapper == 47u || mapper == 49u ||
-                mapper == 126u || mapper == 422u || mapper == 534u || mapper == 315u)
+                mapper == 126u || mapper == 422u || mapper == 534u || mapper == 315u || mapper == 52u)
                 prg_register(0xa001u, 0x80u);
             // FK23C: disable enhanced WRAM configuration explicitly,
             // leaving the expansion bank registers accessible.
@@ -618,6 +622,12 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
     }
     bool allowed = false;
     switch (mapper) {
+    case 52:
+        // 256 KiB inner PRG and CHR windows. Never set D7 (lock),
+        // nor the smaller-window mode bits D3/D6.
+        allowed = address == 0x6000u && (c.chr_phase ?
+            (data <= 0x30u && !(data & 15u)) : data < 4u);
+        break;
     case 126: case 422: case 534:
         // TEC9719/ING family: only normal MMC3 mode and bounded
         // outer latch; no lock, DIP, CNROM or IRQ controls.
@@ -894,9 +904,12 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     // single-outer-bank profiles retain outer bank zero throughout.
     if (c.mapper == 114u || c.mapper == 182u) {
         if (address == 0x6000u && !c.chr_phase && data == 0u) {
-            cpu_mapper_register(CpuRegisterSpace::WramOverlay, 0x6000u, 0u);
+            // 182 has no outer latch at $6000; it is a WRAM window.
+            if (c.mapper == 114u)
+                cpu_mapper_register(CpuRegisterSpace::WramOverlay, 0x6000u, 0u);
         } else if (address == 0x6001u && c.chr_phase && data < 2u) {
-            cpu_mapper_register(CpuRegisterSpace::WramOverlay, 0x6001u, 0u);
+            if (c.mapper == 114u)
+                cpu_mapper_register(CpuRegisterSpace::WramOverlay, 0x6001u, 0u);
         } else if (address == 0xa000u && data == (c.chr_phase ? 6u : 4u)) {
             c.register_select = data;
             prg_register(0xa000u, static_cast<uint8_t>(data));
@@ -919,6 +932,12 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     }
     bool allowed = false;
     switch (c.mapper) {
+    case 43:
+        // YS-612: bank permutation and fixed upper-window swap only.
+        // No IRQ controls at $4122/$8122.
+        allowed = !c.chr_phase && ((address == 0x4022u && data < 7u &&
+            (data == 1u || !(data & 1u))) || (address == 0x4120u && data < 2u));
+        break;
     case 36:
         allowed = c.chr_phase ? (address == 0x4200u && data < c.chr_kib / 8u) :
             ((address == 0x4100u || address == 0x4101u) && data == 0u) ||

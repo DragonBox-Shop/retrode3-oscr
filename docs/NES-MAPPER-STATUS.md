@@ -1,5 +1,33 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## FDS-Konvertierung 43, MMC3 52 und Safety-Audit 182 (2026-11-28)
+
+- Zwei weitere Mapper-IDs: 43 und 52. 175 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 43: YS-612, 80/8 KiB PRG/CHR-ROM, Submapper 0.
+  Generatorpatch folgt physischer 8-KiB-Seitenfolge
+  gemaess Mesen2/FCEUmm. 4022-LUT 1,0,2,4,6 fuer
+  Seiten 3-7; 4120-Swap fuer Seiten 8/9.
+  Kein IRQ, kein Lesen bei 5000. ROM bei 6000 erfordert
+  bereits vorhandenen Kernel-Fix fuer ROMSEL unter 8000.
+  TONY-I-Varianten und historische Padding-/CRC-Layouts
+  muessen am realen Modul noch qualifiziert werden.
+- 52: 512/512 KiB, Submapper 0 ohne Batterie.
+  256-KiB-Inner-Bloecke; vorhandene Upstream-Schleifen,
+  6000-Outer-Latch ohne D7-Lock, D3/D6 bleiben 0.
+- Safety-Audit: 182 hat laut Mesen2 keine Outer-Latches
+  im WRAM-Fenster. Unterdrueckt 6000/6001-Zugriffe
+  nur fuer 182, 114 unveraendert. Mock verweigert diese
+  Zugriffe jetzt bei 182.
+- Zwei neue Mock-Faelle; 182-Registertrace angepasst.
+  Capability-Liste aktualisiert; alle Patch-Anker
+  sequenziell gegen gepinnten Upstream geprueft.
+- Quellen: Mesen2 Mapper43.h, MMC3_52.h, MMC3_182.h;
+  FCEUmm src/boards/43.c.
+- Sanni-Original, Generator selbst und Kernel unveraendert.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## J.Y. 35, RacerMate und Waixing F003 (2026-11-28)
 
 - Drei weitere Mapper-IDs: 35, 168, 245. 173 von 195
