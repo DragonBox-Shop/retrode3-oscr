@@ -182,6 +182,10 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {157, "Bandai Datach (ROM read)", "datach", RegisterFamily::Bandai, 256, 256, 0, 0},
         {209, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {211, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
+        {126, "TEC9719 (swapped CHR lines)", "tec9719-126", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
+        {422, "TEC9719 / ING003C", "tec9719-422", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
+        {534, "ING-022", "ing022", RegisterFamily::OuterMmc3, 128, 512, 128, 512},
+        {315, "BMC-830134C (MMC3 mode)", "bmc830134c", RegisterFamily::OuterMmc3, 128, 256, 128, 256},
         {12, "MMC3 with extended CHR", "mmc3-outer", RegisterFamily::OuterMmc3, 256, 256, 512, 512},
         {37, "Nintendo 3-in-1", "mmc3-outer", RegisterFamily::OuterMmc3, 256, 256, 256, 256},
         {44, "MMC3 7-in-1", "mmc3-outer", RegisterFamily::OuterMmc3, 1024, 1024, 1024, 1024},
@@ -564,7 +568,8 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
             if (data != 0x80u) unsupported();
             // 37/47/49 replace PRG-RAM with a bank latch, and the
             // MMC3 RAM-write-enable output gates that latch.
-            if (mapper == 37u || mapper == 47u || mapper == 49u)
+            if (mapper == 37u || mapper == 47u || mapper == 49u ||
+                mapper == 126u || mapper == 422u || mapper == 534u || mapper == 315u)
                 prg_register(0xa001u, 0x80u);
             // FK23C: disable enhanced WRAM configuration explicitly,
             // leaving the expansion bank registers accessible.
@@ -599,6 +604,25 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
     }
     bool allowed = false;
     switch (mapper) {
+    case 126: case 422: case 534:
+        // TEC9719/ING family: only normal MMC3 mode and bounded
+        // outer latch; no lock, DIP, CNROM or IRQ controls.
+        allowed = (address == 0x6803u && data == 0u) ||
+            (address == 0x6800u && (c.chr_phase ?
+                (mapper == 126u ? (data == 0u || data == 0x20u) :
+                 (data <= 0x18u && !(data & 7u))) : data < 4u));
+        // 126 swaps the upper CHR lines and inverts CHR A18.
+        // Use physical order rather than the historical dump order.
+        if (allowed && address == 0x6800u && c.chr_phase && mapper == 126u)
+            data ^= 0x20u;
+        break;
+    case 315:
+        // Stay below the fourth 128 KiB PRG block. The overlap
+        // of PRG/CHR bank bits must never select GNROM mode.
+        allowed = address == 0x6800u && (c.chr_phase ?
+            (data == 0u || data == 2u || data == 8u || data == 10u) :
+            (data == 0u || data == 2u));
+        break;
     case 12:
         allowed = c.chr_phase && address == 0x4132u && (data == 0u || data == 0x11u);
         break;

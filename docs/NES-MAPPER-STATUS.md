@@ -1,5 +1,32 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## TEC9719, ING-022 und BMC-830134C (2026-11-28)
+
+- Vier weitere Mapper-IDs: 126, 422, 534, 315. 165 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 126/422/534: 128-512 KiB PRG und 128-512 KiB CHR-ROM,
+  Submapper 0 ohne Batterie. A001 aktiviert das ueberlagerte
+  Outer-Latch, 6803=0 setzt MMC3-Modus. Nur 6800 fuer
+  Bankwahl sowie MMC3 R6/R2. Kein IRQ, Lock oder DIP-Zugriff.
+  126: CHR A18 invertiert, HAL normalisiert Bit 5 fuer
+  physische ROM-Reihenfolge (historische CRCs ggf. abweichend).
+  422/534: CHR A19 invertiert, innerhalb 512 KiB nicht dekodiert.
+  Volatiles WRAM kann laut Referenz bei Outer-Latch-Writes
+  mitbeschrieben werden; Batterievarianten bleiben gesperrt.
+- 315: 128-256 KiB PRG/CHR-ROM, Submapper 0 ohne Batterie.
+  A001/6800, R6/R2; A17/A18-Outerblock ueber D1/D2.
+  Nur normales MMC3, keine GNROM-Kombination D1+D2.
+  Groessere ROM-Geometrien und CHR-RAM bleiben offen.
+- Sieben Mock-Konfigurationen mit voller Payload, exakten
+  Registertraces, schreibfreier Probe, Batterie-/Submapper-
+  Sperren. Capability-Liste auf 165 aktualisiert.
+- Referenzen: https://www.nesdev.org/wiki/NES_2.0_Mapper_534 ,
+  https://www.nesdev.org/wiki/NES_2.0_Mapper_315 ,
+  FCEUmm src/boards/126_422_534.c.
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## J.Y. 91, Pegasus Golden Five und Mahjong 122 (2026-11-28)
 
 - Drei weitere Mapper-IDs: 91, 104, 122. 161 von 195

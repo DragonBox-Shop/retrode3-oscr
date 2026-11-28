@@ -46,6 +46,7 @@ unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
 {
     switch (m) {
+    case 126: case 422: case 534: case 315:
     case 12: case 37: case 44: case 45: case 47: case 49: case 115:
     case 116: case 134: case 176: case 196: case 248: case 351: case 366: return true;
     default: return false;
@@ -62,6 +63,13 @@ bool outer_writable = false;
 unsigned outer_prg_bank(unsigned inner)
 {
     switch (mapper) {
+    case 126: case 422: case 534: {
+        const unsigned mask = (outer_reg[0] & 0x40u) ? 15u : 31u;
+        const unsigned base = ((outer_reg[0] << 4) & 0x70u) |
+                              (((outer_reg[0] ^ 0x20u) << 3) & 0x180u);
+        return (inner & mask) | (base & ~mask);
+    }
+    case 315: return ((outer_reg[0] & 6u) << 3) | (inner & 15u);
     case 37: return (inner & ((outer_reg[0] & 4u) ? 15u : 7u)) |
                     ((outer_reg[0] & 4u) ? 16u : (outer_reg[0] == 3u ? 8u : 0u));
     case 44: return outer_reg[0] >= 6u ? 96u | (inner & 31u) :
@@ -80,6 +88,16 @@ unsigned outer_prg_bank(unsigned inner)
 unsigned outer_chr_bank(unsigned inner)
 {
     switch (mapper) {
+    case 126: case 422: case 534: {
+        const unsigned r = outer_reg[0];
+        const unsigned mask = (r & 0x80u) ? 127u : 255u;
+        const unsigned base = mapper == 126 ?
+            ((r << 4) & 0x80u) | (((r ^ 0x20u) << 3) & 0x100u) | ((r << 5) & 0x200u) :
+            (((r ^ 0x20u) << 4) & 0x380u) | ((r << 8) & 0x400u);
+        return (inner & mask) | (base & ~mask);
+    }
+    case 315: return (inner & 255u) | ((outer_reg[0] & 1u) << 8) |
+                     ((outer_reg[0] & 2u) << 6) | ((outer_reg[0] & 8u) << 3);
     case 12: return ((outer_reg[0] & 1u) << 8) | inner;
     case 37: return ((outer_reg[0] & 4u) << 5) | (inner & 127u);
     case 44: return outer_reg[0] >= 6u ? 768u | inner :
@@ -877,6 +895,14 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         } else if (address == 0x8000u && (value == 2u || value == 6u)) mmc_mode = value;
         else if (address == 0x8001u && mmc_mode == 6u) mmc_prg_bank = value;
         else if (address == 0x8001u && mmc_mode == 2u) mmc_chr_bank = value;
+        else if ((mapper == 126 || mapper == 422 || mapper == 534) &&
+                 outer_writable && address == 0x6803u && value == 0u) {}
+        else if ((mapper == 126 || mapper == 422 || mapper == 534) &&
+                 outer_writable && address == 0x6800u && value <= 0x20u)
+            outer_reg[0] = value;
+        else if (mapper == 315 && outer_writable && address == 0x6800u &&
+                 !(value & ~10u) && (value & 6u) != 6u)
+            outer_reg[0] = value;
         else if (mapper == 12 && address == 0x4132u) outer_reg[0] = value;
         else if (mapper == 37 && outer_writable && address == 0x6000u)
             outer_reg[0] = value & 7u;
