@@ -1,5 +1,34 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Scrambled MMC3 und Waixing BS-5 (2026-11-28)
+
+- Drei weitere Mapper-IDs: 114, 182, 286. 141 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 114/182: 128/256 KiB PRG und 128/256 KiB CHR, Submapper 0.
+  A000=4/6 waehlt MMC3 R6/R2, C000 schreibt die Bank.
+  6000=0 deaktiviert NROM-Override. 6001 waehlt laut
+  NESdev 256 KiB statt 128 KiB CHR-Outerbank; HAL haelt
+  dieses Register fuer die freigegebenen Geometrien auf 0.
+  182 ist historische Alias-ID; 114 Submapper 1 mit anderer
+  Scrambling-Tabelle bleibt gesperrt. Keine IRQ-/RAM-Enable-
+  Register. Echte 182-Platinen ohne Outer-Register und ihre
+  RAM-Dekodierung im Hardware-Audit pruefen.
+- 286: Waixing BS-5, 128/64 KiB, Submapper 0.
+  A0F0-A0FF: 8-KiB-PRG-Selektion, A4-A7 aktivieren alle
+  vier DIP-Positionen. 8000-801F: 2-KiB-CHR-Selektion.
+  Exakte Upstream-Adressen und konfliktfreies ROM-Datenbyte.
+- Fuenf Mock-Konfigurationen mit voller Payload, exakten
+  Registertraces, schreibfreier Probe, Batteriesperre und
+  negativem Submapper-1-Test.
+- Referenzen: https://www.nesdev.org/wiki/INES_Mapper_114 ,
+  Mesen2 Mmc3Variants/MMC3_114.h, MMC3_182.h, Waixing/Bs5.h.
+  245 bleibt wegen dokumentiertem batteriegepuffertem WRAM
+  gesperrt. 315 GNROM-Modus und 252/253 CHR-RAM-Overlay
+  erfordern weitere Pruefung.
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und physische Tests noch offen.
+
+
 ## Kombinierte Multicart- und Jaleco-Flankenlatches (2026-11-28)
 
 - Vier weitere Mapper-IDs: 62, 519, 72, 92. 138 von 195

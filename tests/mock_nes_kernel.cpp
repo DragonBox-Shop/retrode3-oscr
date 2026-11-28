@@ -20,11 +20,11 @@ bool family_pulse(unsigned m)
 unsigned pulse_reg = 0, pulse_writes = 0, pulse_high = 0;
 bool family_address(unsigned m)
 {
-    return m == 261 || m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
+    return m == 286 || m == 261 || m == 58 || m == 61 || m == 63 || m == 174 || m == 200 || m == 201 || m == 202 || m == 212 || m == 213 || m == 214 || m == 221 || m == 225 || m == 229 || m == 235 || m == 242 || m == 255 || m == 288;
 }
 bool family_low(unsigned m)
 {
-    return m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 114 || m == 182 || m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
@@ -33,6 +33,7 @@ unsigned ntdec221_outer = 0u, ntdec221_inner = 0u;
 unsigned aorom470_outer = 0u;
 unsigned quattro_outer = 0u, quattro_inner = 0u;
 unsigned jaleco_prev = 0u;
+unsigned scrambled_select = 0xffu, scrambled_chr_outer = 0u;
 bool family_outer(unsigned m)
 {
     switch (m) {
@@ -347,6 +348,11 @@ unsigned char mapped_prg(unsigned address)
         return rom_prg[(nsf_banks[offset >> 12] * 4096u + (offset & 0xfffu)) % prg_size];
     if (mapper == 228 || mapper == 107 || mapper == 62 || mapper == 519)
         return rom_prg[(ax_bank * 32768u + offset) % prg_size];
+    if (mapper == 114 || mapper == 182 || mapper == 286) {
+        unsigned bank = address < 0xa000u ? mmc_prg_bank :
+            (address >= 0xe000u ? prg_size / 8192u - 1u : (address >> 13) & 3u);
+        return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
+    }
     if (family_address(mapper)) {
         if (mapper == 229 && ux_bank == 0u)
             return rom_prg[offset];
@@ -458,6 +464,10 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 114 || mapper == 182)
+        return rom_chr[((scrambled_chr_outer * 256u + mmc_chr_bank) * 1024u + (address & 0x3ffu)) % chr_size];
+    if (mapper == 286)
+        return rom_chr[(cn_bank * 2048u + (address & 0x7ffu)) % chr_size];
     if (mapper == 189 && address >= 0x1000u && address < 0x1400u)
         return rom_chr[(mmc_chr_bank * 1024u + (address & 0x3ffu)) % chr_size];
     if (mapper == 42) return rom_chr[(cn_bank * 8192u + address) % chr_size];
@@ -837,6 +847,13 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         // address or a nonmatching data value cannot pass this bus.
         if (address < 0x8000u || mapped_prg(address) != value) return -1;
         switch (mapper) {
+        case 286:
+            if (address >= 0xa0f0u && address <= 0xa0ffu)
+                mmc_prg_bank = address & 15u;
+            else if (address >= 0x8000u && address <= 0x801fu)
+                cn_bank = address & 31u;
+            else return -1;
+            break;
         case 261:
             if (address & 0x40u) return -1;
             ux_bank = ((address >> 6) & 14u) | ((address >> 5) & 1u);
@@ -912,6 +929,19 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 114: case 182:
+            if (address == 0x6000u && value == 0u) {}
+            else if (address == 0x6001u && value < 2u) scrambled_chr_outer = value;
+            else if (address == 0xa000u && (value == 4u || value == 6u))
+                scrambled_select = value;
+            else if (address == 0xc000u && scrambled_select == 4u) {
+                mmc_prg_bank = value;
+                scrambled_select = 0xffu;
+            } else if (address == 0xc000u && scrambled_select == 6u) {
+                mmc_chr_bank = value;
+                scrambled_select = 0xffu;
+            } else return -1;
+            break;
         case 312:
             if (address != 0x6000u || value >= 8u) return -1;
             ux_bank = value;

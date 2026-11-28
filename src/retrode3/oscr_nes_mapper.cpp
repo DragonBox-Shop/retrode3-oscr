@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {114, "SuperGame scrambled MMC3", "mmc3-114", RegisterFamily::LowLatch, 128, 256, 128, 256},
+        {182, "Hosenkan scrambled MMC3", "mmc3-182", RegisterFamily::LowLatch, 128, 256, 128, 256},
+        {286, "Waixing BS-5", "bs5", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {62, "Super 700-in-1", "multicart62", RegisterFamily::CombinedLatch, 512, 2048, 256, 1024},
         {519, "EH8813A multicart", "eh8813a", RegisterFamily::CombinedLatch, 64, 128, 32, 128},
         {72, "Jaleco JF-17", "jf17", RegisterFamily::Latch, 128, 128, 128, 128},
@@ -626,9 +629,16 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 {
     if (address < 0x8000u || address > 0xffffu) unsupported();
     if (c.mapper != 229u && c.mapper != 225u && c.mapper != 255u &&
-        c.mapper != 288u && c.mapper != 261u && data != 0u) unsupported();
+        c.mapper != 288u && c.mapper != 261u && c.mapper != 286u && data != 0u) unsupported();
     bool allowed = false;
     switch (c.mapper) {
+    case 286:
+        // BS-5: A4-A7 all set on PRG writes (all DIP enable
+        // positions), A0-A3 select the 8 KiB page. CHR uses A0-A4.
+        allowed = c.chr_phase ?
+            (data < c.chr_kib / 2u && address == 0x8000u + data) :
+            (data < c.prg_kib / 8u && address == 0xa0f0u + data);
+        break;
     case 261:
         // A9-A7 and A5 select a 16 KiB PRG bank, A6=0
         // selects NROM-128. A3-A0 select 8 KiB CHR.
@@ -727,6 +737,26 @@ static void address_latch_write(GeneratedContext &c, unsigned address, unsigned 
 // of WRAM. Only the exact original ROM-bank ports are accepted.
 static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data)
 {
+    // Scrambled MMC3: register index 4 maps to R6, 6 to R2.
+    // The documented 114/182 outer CHR register selects 256 KiB,
+    // not 128 KiB as the upstream operand assumes. For these
+    // single-outer-bank profiles retain outer bank zero throughout.
+    if (c.mapper == 114u || c.mapper == 182u) {
+        if (address == 0x6000u && !c.chr_phase && data == 0u) {
+            cpu_mapper_register(CpuRegisterSpace::WramOverlay, 0x6000u, 0u);
+        } else if (address == 0x6001u && c.chr_phase && data < 2u) {
+            cpu_mapper_register(CpuRegisterSpace::WramOverlay, 0x6001u, 0u);
+        } else if (address == 0xa000u && data == (c.chr_phase ? 6u : 4u)) {
+            c.register_select = data;
+            prg_register(0xa000u, static_cast<uint8_t>(data));
+        } else if (address == 0xc000u && c.register_select == (c.chr_phase ? 6u : 4u) &&
+                   data < (c.chr_phase ? c.chr_kib : c.prg_kib / 8u)) {
+            prg_register(0xc000u, static_cast<uint8_t>(data));
+            c.register_select = 0xffu;
+        } else unsupported();
+        c.cache_valid = false;
+        return;
+    }
     // INX-007T-V01: outer bank in expansion space and AOROM
     // inner latch in PRG space. No other data/command writes.
     if (c.mapper == 470u && address == 0x8000u) {

@@ -1163,6 +1163,56 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
 
+    def test_scrambled_mmc3_and_bs5(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c in ((114, 128, 128), (114, 256, 256),
+                             (182, 128, 128), (182, 256, 256), (286, 128, 64)):
+            name = "scrambled-bs5-%d-%d" % (mapper, p)
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, p, c, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:])
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            if mapper == 286:
+                expected = [0xa0f0 + i for i in range(p // 8)]
+                expected += [0x8000 + i for i in range(c // 2)]
+                self.assertEqual([addr for addr, value, mode in writes], expected)
+                self.assertTrue(all(mode == 10 for addr, value, mode in writes))
+            else:
+                expected = [(0x6000, 0, 10)]
+                for i in range(p // 8):
+                    expected.extend([(0xa000, 4, 10), (0xc000, i, 10)])
+                for i in range(c):
+                    expected.extend([(0x6001, 0, 10), (0xa000, 6, 10), (0xc000, i, 10)])
+                self.assertEqual(writes, expected)
+            os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(log))
+            if mapper == 114:
+                selection["parameters"].update(battery=False, submapper=1)
+                job["output"] += ".other-wiring"
+                events = self.run_cli(mapper, [job], env)
+                self.assertEqual(events[-1]["event"], "error", events)
+                self.assertFalse(os.path.exists(log))
+
     def test_combined_multicart_and_jaleco_edge_latches(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
         for mapper, p, c in ((62, 512, 256), (62, 2048, 1024),
