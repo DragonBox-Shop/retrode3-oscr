@@ -179,6 +179,8 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {27, "VRC4 derivative", "mapper27", RegisterFamily::Direct, 32, 32, 8, 8},
         {90, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {148, "Sachen SA-008-A / Tengen", "sachen-latch", RegisterFamily::Latch, 32, 32, 16, 64},
+        {153, "Bandai LZ93D50 + WRAM (ROM only)", "bandai153", RegisterFamily::Bandai, 512, 512, 0, 0},
+        {159, "Bandai LZ93D50 + X24C01 (ROM only)", "bandai159", RegisterFamily::Bandai, 128, 256, 128, 256},
         {157, "Bandai Datach (ROM read)", "datach", RegisterFamily::Bandai, 256, 256, 0, 0},
         {209, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
         {211, "J.Y. Company ASIC", "jy-asic", RegisterFamily::Direct, 128, 512, 128, 512},
@@ -1329,6 +1331,25 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 c.cache_valid = false;
                 return;
             case RegisterFamily::Bandai:
+                if (c.mapper == 153u) {
+                    // LZ93D50: all four outer-bank registers must agree.
+                    // Never address WRAM, its enable port $800D, or IRQ.
+                    if (c.chr_phase ||
+                        !((address >= 0x8000u && address <= 0x8003u && data < 2u) ||
+                          (address == 0x8008u && data < 16u))) unsupported();
+                    break;
+                }
+                if (c.mapper == 159u) {
+                    // LZ93D50 only decodes the upper CPU window.
+                    // Drop the generic FCG-1/2 lower-window writes.
+                    // EEPROM SCL/SDA ($800D) must never be driven.
+                    if (c.chr_phase ?
+                        (address != 0x6000u && address != 0x8000u) || data >= c.chr_kib :
+                        (address != 0x6008u && address != 0x8008u) || data >= c.prg_kib / 16u)
+                        unsupported();
+                    if (address < 0x8000u) return;
+                    break;
+                }
                 if (c.mapper == 157u) {
                     if (address != 0x8008u || data >= 16u) unsupported();
                     break;

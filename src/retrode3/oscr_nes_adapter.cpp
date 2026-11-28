@@ -147,6 +147,21 @@ bool valid_geometry(unsigned prg, unsigned chr)
     return (prg == 16 || prg == 32) && (chr == 0 || chr == 8);
 }
 
+// Only the explicitly reviewed LZ93D50 ROM-only register paths.
+bool battery_rom_only(unsigned mapper, unsigned submapper, unsigned prg, unsigned chr)
+{
+    return (mapper == 153u || mapper == 159u) &&
+           retrode3::nesmapper::geometry(mapper, submapper, prg, chr);
+}
+bool manual_battery_allowed(unsigned mapper, unsigned submapper,
+                            unsigned prg, unsigned chr, bool battery)
+{
+    // These boards inherently carry nonvolatile memory; do not generate
+    // a misleading header with the battery flag cleared.
+    if (mapper == 153u || mapper == 159u)
+        return battery && battery_rom_only(mapper, submapper, prg, chr);
+    return mapper == 0u || !battery;
+}
 bool mmc1_battery(retrode3::nesstage1::Mmc1Record const &r)
 {
     const char c = r.header_hex[13]; // low nibble of iNES flag 6
@@ -380,7 +395,9 @@ int fast_probe_with_fingerprints(retrode3_probe_v2 *out,
             // Metal Storm's measured probe pair is linked to an
             // independently documented submapper 0 reference. Other
             // SMD133 variants still require board-specific qualification.
-            const bool supported = (mapper != 268u || metal_storm) && !battery && !trainer &&
+            const bool supported = (mapper != 268u || metal_storm) &&
+                manual_battery_allowed(mapper, rec.submapper, rec.prg_bytes_kib,
+                                       rec.chr_bytes_kib, battery) && !trainer &&
                 retrode3::nesmapper::runtime_mapper_enabled(mapper) &&
                 retrode3::nesmapper::geometry(mapper, rec.submapper,
                     rec.prg_bytes_kib, rec.chr_bytes_kib);
@@ -480,7 +497,7 @@ void synthetic_header(unsigned mapper, unsigned submapper,
         (mirroring == 1 ? 1u : 0u) | (battery ? 2u : 0u) |
         (mirroring == 2 ? 8u : 0u));
     header[7] = static_cast<unsigned char>(mapper & 0xf0u);
-    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u || mapper == 55u) {
+    if (submapper || mapper > 255u || mapper == 119u || mapper == 111u || mapper == 77u || mapper == 56u || mapper == 125u || mapper == 96u || mapper == 55u || mapper == 153u || mapper == 159u) {
         // NES 2.0 is mandatory for mapper numbers above 255 even
         // when submapper is zero. Preserve all twelve mapper bits.
         if (submapper > 15u || mapper > 4095u)
@@ -491,6 +508,8 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     // The currently approved manual SMD133 profile is specifically
     // 512 KiB PRG and 256 KiB volatile CHR RAM (64 << 12 bytes).
     if (mapper == 268u) header[11] = 0x0cu;
+    if (mapper == 153u) { header[10] = 0x70u; header[11] = 7u; }
+    if (mapper == 159u) header[10] = 0x10u;
     if (mapper == 55u) header[10] = 5u; // 2 KiB volatile PRG-RAM.
     if (mapper == 380u || mapper == 396u) header[11] = 7u; // 8 KiB CHR-RAM.
     if (mapper == 312u) header[11] = 7u; // KS7013B: 8 KiB CHR-RAM.
@@ -545,7 +564,8 @@ int read_rom_v2(retrode3_probe_v2 const *probe,
                        request->chr_kib, request->battery != 0) :
                    retrode3::nesmapper::runtime_mapper_enabled(request->mapper))) ||
                 request->mirroring > 2 || request->battery > 1 ||
-                 (request->mapper != 0 && request->battery) ||
+                 !manual_battery_allowed(request->mapper, request->submapper,
+                     request->prg_kib, request->chr_kib, request->battery != 0) ||
                 request->candidate_id[0] || request->layout_id[0])
                 return fail(error, cap, "unsupported or incomplete manual NES layout");
             // Battery-backed MMC1 is deliberately withheld until the
@@ -595,7 +615,7 @@ int read_rom_v2(retrode3_probe_v2 const *probe,
         // recognized battery-backed MMC1 board. Its $E000 register
         // strobes may corrupt PRG-RAM even during an otherwise ROM-only
         // read. This check performs no additional cartridge bus writes.
-        if (mapper != 0 && request->battery)
+        if (request->battery && !manual_battery_allowed(mapper, submapper, prg, chr, true))
             return fail(error, cap, "battery-backed NES bank switching not approved");
         if (mapper != 0) {
             for (unsigned i = 0; i < probe->candidate_count; ++i) {
@@ -605,7 +625,10 @@ int read_rom_v2(retrode3_probe_v2 const *probe,
                     find_banked_record(c.id);
                 if (!known)
                     return fail(error, cap, "invalid NES banked fingerprint candidate");
-                if (mmc1_battery(*known))
+                if (mmc1_battery(*known) &&
+                    !(battery_rom_only(mapper, submapper, prg, chr) &&
+                      c.mapper == mapper && c.submapper == submapper &&
+                      c.prg_kib == prg && c.chr_kib == chr))
                     return fail(error, cap,
                         "MMC1 battery-backed fingerprint: SRAM-safe kernel write required");
             }
@@ -887,9 +910,14 @@ int capabilities_json_v3(char *out, size_t len, char *err, size_t cap)
                 sizes(p.prg_min, p.prg_max) + ",\"chr_kib\":" +
                 sizes(p.chr_min, p.chr_max) + "},\"read_supported\":true}";
         }
-        rules += ",{\"when\":{\"mapper\":" + id +
-            ",\"battery\":true},\"read_supported\":false,"
-            "\"reason\":\"Battery-backed bank switching not approved\"}";
+        if (p.mapper == 153u || p.mapper == 159u)
+            rules += ",{\"when\":{\"mapper\":" + id +
+                ",\"battery\":false},\"read_supported\":false,"
+                "\"reason\":\"Board requires nonvolatile memory metadata; ROM read only\"}";
+        else
+            rules += ",{\"when\":{\"mapper\":" + id +
+                ",\"battery\":true},\"read_supported\":false,"
+                "\"reason\":\"Battery-backed bank switching not approved\"}";
     }
     const std::size_t mapper_end = document.find("]},\n{\"id\":\"submapper\"");
     const std::size_t rules_end = document.rfind("]\n}");
@@ -1049,7 +1077,8 @@ void selection_to_nes_v3(const retrode3_selection_v3 *choice,
              retrode3::nesmapper::mmc1_layout_enabled(request.submapper,
                 request.prg_kib, request.chr_kib, request.battery != 0) :
              retrode3::nesmapper::runtime_mapper_enabled(request.mapper));
-        if (!geometry || (request.mapper != 0 && request.battery))
+        if (!geometry || !manual_battery_allowed(request.mapper, request.submapper,
+                request.prg_kib, request.chr_kib, request.battery != 0))
             throw std::runtime_error("NES override geometry or mapper not approved");
         prg = request.prg_kib; chr = request.chr_kib;
         return;

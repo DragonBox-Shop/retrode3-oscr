@@ -138,13 +138,14 @@ bool family_new(unsigned m)
 {
     return family_pulse(m) || family_address(m) || family_low(m) || family_outer(m) || family_mmc3(m) || m == 9 || m == 10 || m == 69 ||
            family_direct(m) || family_latch(m) || m == 28 ||
-           m == 5 || m == 16 || m == 19 || m == 155 || m == 157 || m == 228 || m == 62 || m == 519;
+           m == 5 || m == 16 || m == 19 || m == 155 || m == 153 || m == 159 || m == 157 || m == 228 || m == 62 || m == 519;
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
 unsigned kaiser_selected = 0xffu;
 unsigned vrc23_submapper = 1u;
 bool vrc23_swapped = true;
 unsigned action53_select = 0xffu;
+unsigned bandai153_outer[4] = {};
 unsigned bandai_submapper = 4u, mmc5_prg_mode = 3u, mmc5_chr_mode = 0u;
 unsigned mmc5_chr_upper = 0u;
 bool namco_chr_rom = false;
@@ -469,7 +470,12 @@ unsigned char mapped_prg(unsigned address)
             return rom_prg[prg_size - 8192u + (address & 0x1fffu)];
         return rom_prg[offset % prg_size];
     }
-    if (mapper == 16 || mapper == 157) {
+    if (mapper == 153) {
+        const unsigned outer = bandai153_outer[(address >> 12) & 3u];
+        const unsigned bank = outer * 16u + (address < 0xc000u ? ux_bank : 15u);
+        return rom_prg[(bank * 16384u + (address & 0x3fffu)) % prg_size];
+    }
+    if (mapper == 16 || mapper == 157 || mapper == 159) {
         const unsigned bank = address < 0xc000u ? ux_bank : prg_size / 16384u - 1u;
         return rom_prg[(bank * 16384u + (address & 0x3fffu)) % prg_size];
     }
@@ -568,7 +574,7 @@ unsigned char mapped_chr(unsigned address)
         return rom_chr[(cn_bank * 8192u + address) % chr_size];
     if (mapper == 5)
         return rom_chr[(direct_chr[0] * 8192u + address) % chr_size];
-    if (mapper == 16)
+    if (mapper == 16 || mapper == 159)
         return rom_chr[(direct_chr[0] * 1024u + (address & 0x3ffu)) % chr_size];
     if (mapper == 19) {
         if (!namco_chr_rom && direct_chr[address >> 10] >= 0xe0u) return 0xffu;
@@ -799,10 +805,18 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
         return 1;
     }
-    if (mapper == 16 || mapper == 157) {
+    if (mapper == 153) {
+        if (address >= 0x8000u && address <= 0x8003u && value < 2u)
+            bandai153_outer[address & 3u] = value;
+        else if (address == 0x8008u && value < 16u) ux_bank = value;
+        else return -1;
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
+    if (mapper == 16 || mapper == 157 || mapper == 159) {
         unsigned regbase = mapper == 16 && bandai_submapper == 4u ? 0x6000u : 0x8000u;
         if (address == regbase + 8u && value < 16u) ux_bank = value;
-        else if (mapper == 16 && address == regbase) direct_chr[0] = value;
+        else if ((mapper == 16 || mapper == 159) && address == regbase) direct_chr[0] = value;
         else return -1;
         record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
         return 1;

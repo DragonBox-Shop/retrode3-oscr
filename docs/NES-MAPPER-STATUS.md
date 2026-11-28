@@ -1,5 +1,34 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Bandai LZ93D50 ROM-only (2026-11-28)
+
+- Zwei weitere Mapper-IDs: 153 und 159. 167 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 153: Famicom Jump II, 512 KiB PRG / CHR-RAM, Submapper 0.
+  Ausschliesslich 8000-8003 (alle vier Outer-Latches) und
+  8008 (Inner-Latch). Kein 800D (WRAM-enable), kein
+  Zugriff auf 6000-7FFF, keine IRQ-Steuerung.
+- 159: LZ93D50/X24C01, 128-256 KiB PRG/CHR-ROM,
+  Submapper 0. Unterdrueckt generische FCG-Low-Writes,
+  ausschliesslich 8000 (CHR) und 8008 (PRG), niemals
+  800D (EEPROM). Keine SRAM-/EEPROM-Lese-/Schreibfunktion.
+- Eng begrenzte Battery-ROM-only-Ausnahme fuer genau
+  diese Geometrien in Probe, V2, V3 und Capability-Regeln.
+  Manuell muss battery=true angegeben werden (NES2
+  NVRAM-Metadaten 70/10, 153 CHR-RAM 7).
+  Andere batteriegepufferte Fingerprint-Kandidaten
+  sperren weiterhin den Zugriff, auch bei manuellem
+  Override auf 153/159. Keine generelle Batteriesperre-
+  Lockerung. Physische Timing-/Datenerhaltstests offen.
+- Drei Mock-Konfigurationen mit voller Payload, exaktem
+  ROM-Registertrace und negativen Layout-/Fingerprint-
+  Tests. Capability-Liste auf 167 aktualisiert.
+- Referenzen: https://www.nesdev.org/wiki/INES_Mapper_153 ,
+  https://www.nesdev.org/wiki/INES_Mapper_159 .
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## TEC9719, ING-022 und BMC-830134C (2026-11-28)
 
 - Vier weitere Mapper-IDs: 126, 422, 534, 315. 165 von 195
