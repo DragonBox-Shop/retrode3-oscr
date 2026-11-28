@@ -1,5 +1,33 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## SMD133: interne Upstream-Faelle 995/996 (2026-11-28)
+
+- Sannis 995-999 sind interne Platzhalter fuer Mapper 268
+  Submapper 2-11, keine oeffentlichen Mappernummern. 532
+  ist in Sannis Mapperliste als Duplikat von 19 markiert.
+- 995/996 jetzt intern fuer 268.2-5 erreichbar, mit
+  512/1024/2048 KiB PRG und ohne CHR-ROM/Batterie.
+  268.2 nutzt 7000-7003, 268.4 6000-6003, ungerade
+  Submapper 5000-5003. Nur ein physisches Fenster;
+  A001=0 deaktiviert WRAM. Exakte Bankoperanden pro
+  8-KiB-Seite. Header und CLI behalten 268 + Submapper.
+- 178 von 195 Upstream-PRG-Switch-Faellen haben somit
+  begrenzte Leseprofile (91,28 Prozent). Die zwei
+  neuen Faelle sind keine zusaetzlichen oeffentlichen IDs.
+  997-999 und 532 noch offen; andere Geometrien und
+  automatische Freigabe bleiben ebenfalls gesperrt.
+- Manuelle Header wie bisher mit 256 KiB CHR-RAM;
+  kleinerer CHR-RAM bei einzelnen Platinen muss ueber
+  verifizierten Katalogheader bestimmt werden. Keine
+  Aenderung der getesteten Metal-Storm-Ausnahme.
+- Vier neue Mock-Faelle pruefen komplette 2-MiB-ROMs,
+  korrektes Fenster, private-ID-Sperre und Batteriesperre.
+- Quellen: Sanni mapsize-Kommentare und NESdev COOLBOY
+  (https://www.nesdev.org/wiki/COOLBOY), FCEUmm 268.c.
+- Generator, Patchliste, Originalcode und Kernel unveraendert.
+  Build, Mock-Lauf und Hardwaretests noch offen.
+
+
 ## Mindkids SMD172B FPGA (2026-11-28)
 
 - Mapper 446: 176 von 195 Upstream-PRG-Switch-IDs

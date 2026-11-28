@@ -2185,8 +2185,59 @@ class TestNesMapperBanks(unittest.TestCase):
         self.assertFalse(bad["verified"])
         self.assertEqual(bad["verification"]["status"], "mismatch")
 
+    def test_smd133_later_revisions_and_private_upstream_cases(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for sub, window in ((2, 0x7000), (3, 0x5000),
+                            (4, 0x6000), (5, 0x5000)):
+            p = 2048
+            name = "smd133-later-%d" % sub
+            selection = self.v3_override(p, 0)
+            selection["parameters"].update(mapper=268, submapper=sub)
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_SUBMAPPER": str(sub),
+                   "RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            probe = self.run_cli(268, [{"command": "probe", "core": "nes",
+                                        "request_id": name + "-probe"}], env)[-1]
+            self.assertEqual(probe["event"], "probe_result", probe)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(268, [job], env)
+            self.assertEqual(events[-1]["event"], "result", events)
+            self.assertEqual(events[-1]["read_configuration"]["mapper"], 268)
+            self.assertEqual(events[-1]["read_configuration"]["submapper"], sub)
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(268, p, 0)[16:])
+            self.assertEqual(actual[8], (sub << 4) | 1)
+            with io.open(log, encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            expected = [(0xa001, 0, 10)]
+            for bank in range(p // 8):
+                r0 = (bank & 0x70) >> 4
+                r1 = 0x60
+                if sub <= 3:
+                    r0 |= (bank & 0xc00) >> 6
+                    r1 |= ((bank & 0x80) >> 4) | ((bank & 0x100) >> 6) | ((bank & 0x200) >> 8)
+                else:
+                    r0 |= (bank & 0x180) >> 3
+                expected.extend([(window, r0, 10), (window+1, r1, 10),
+                                 (window+2, 0, 10), (window+3, 0, 10),
+                                 (0x8000, 6, 10), (0x8001, bank, 10)])
+            self.assertEqual(writes, expected)
+            os.unlink(log)
+            for params in ({"battery": True}, {"battery": False, "mapper": 995},
+                           {"mapper": 996}, {"mapper": 268, "submapper": 6}):
+                selection["parameters"].update(params)
+                job["output"] += ".blocked"
+                events = self.run_cli(268, [job], env)
+                self.assertEqual(events[-1]["event"], "error", events)
+                self.assertFalse(os.path.exists(log))
+
     def test_smd133_invalid_profile_rejected_before_writes(self):
-        for i, patch in enumerate(({"submapper": 2}, {"prg_kib": 256},
+        for i, patch in enumerate(({"submapper": 6}, {"prg_kib": 256},
                                    {"chr_kib": 8}, {"battery": True})):
             selection = self.v3_override(512, 0)
             selection["parameters"].update(mapper=268)

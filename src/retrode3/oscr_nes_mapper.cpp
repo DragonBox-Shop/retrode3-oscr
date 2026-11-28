@@ -396,11 +396,13 @@ bool geometry(unsigned mapper, unsigned submapper, unsigned prg, unsigned chr)
             prg >= p->prg_min && prg <= p->prg_max &&
             chr >= p->chr_min && chr <= p->chr_max;
     }
-    // SMD133: deliberately start with the 512 KiB PRG / 256 KiB
-    // CHR-RAM profile used by the Retro-Bit rerelease. No CHR-ROM reads,
-    // no later ASIC variants or arbitrary multicart geometries.
+    // SMD133: retain the original 512 KiB profiles. Later revisions
+    // 2-5 use the upstream internal cases 995/996, never public IDs.
+    // Keep the 8-bit generated inner bank operand in range.
     if (mapper == 268)
-        return submapper <= 1u && prg == 512u && chr == 0u;
+        return chr == 0u && ((submapper <= 1u && prg == 512u) ||
+            (submapper >= 2u && submapper <= 5u &&
+             (prg == 512u || prg == 1024u || prg == 2048u)));
     if (mapper == 1)
         return (submapper == 0 || (submapper == 5 && prg == 32u)) &&
                power_two(prg) && prg >= 32 && prg <= 512 &&
@@ -478,7 +480,9 @@ void dump(unsigned mapper, unsigned submapper, unsigned prg_kib,
     // Public geometry and output length remain the actual sizes.
     const unsigned prg_exponent = mapper == 228u && prg_kib == 1536u ?
         6u : exponent(prg_kib, 16);
-    OSCR::Cores::NES::generatedReadPRG(mapper, prg_exponent);
+    const unsigned upstream_mapper = mapper == 268u && submapper >= 2u ?
+        (submapper <= 3u ? 995u : 996u) : mapper;
+    OSCR::Cores::NES::generatedReadPRG(upstream_mapper, prg_exponent);
     if (chr_kib) {
         state.chr_phase = true;
         state.outer_initialized = false;
@@ -1205,6 +1209,48 @@ void generated_write(unsigned address, unsigned data, bool serial)
     } else {
         if (serial || data > 255u) unsupported();
         if (c.mapper == 268) {
+            if (c.submapper >= 2u) {
+                // Later ASICs: keep the original logical bank sequence,
+                // but map the duplicate upstream 5xxx/6xxx writes to
+                // exactly one physical register window. Never enable RAM.
+                const unsigned bank = c.cyclic_index;
+                if (c.chr_phase || c.submapper > 5u || bank >= c.prg_kib / 8u)
+                    unsupported();
+                if (address == 0xa001u && data == 0x80u &&
+                    bank == 0u && !c.smd_initialized) {
+                    prg_register(0xa001u, 0u);
+                    c.smd_initialized = true;
+                } else if (c.smd_initialized &&
+                           ((address >= 0x5000u && address <= 0x5003u) ||
+                            (address >= 0x6000u && address <= 0x6003u))) {
+                    const unsigned reg = address & 3u;
+                    const unsigned r0 = c.submapper <= 3u ?
+                        ((bank & 0x70u) >> 4) | ((bank & 0xc00u) >> 6) :
+                        ((bank & 0x70u) >> 4) | ((bank & 0x180u) >> 3);
+                    const unsigned r1 = c.submapper <= 3u ?
+                        ((bank & 0x80u) >> 4) | ((bank & 0x100u) >> 6) |
+                        ((bank & 0x200u) >> 8) | 0x60u : 0x60u;
+                    const unsigned expected = reg == 0u ? r0 : reg == 1u ? r1 : 0u;
+                    if (data != expected) unsupported();
+                    if (address < 0x6000u) {
+                        const unsigned window = (c.submapper & 1u) ? 0x5000u :
+                            (c.submapper == 2u ? 0x7000u : 0x6000u);
+                        cpu_mapper_register(window < 0x6000u ? CpuRegisterSpace::Expansion :
+                            CpuRegisterSpace::WramOverlay,
+                            static_cast<uint16_t>(window + reg), static_cast<uint8_t>(data));
+                    }
+                } else if (c.smd_initialized && address == 0x8000u && data == 6u) {
+                    c.register_select = data;
+                    prg_register(0x8000u, 6u);
+                } else if (c.smd_initialized && address == 0x8001u &&
+                           c.register_select == 6u && data == bank) {
+                    prg_register(0x8001u, static_cast<uint8_t>(data));
+                    c.register_select = 0xffu;
+                    ++c.cyclic_index;
+                } else unsupported();
+                c.cache_valid = false;
+                return;
+            }
             // On the specifically identified board without PRG-RAM,
             // preserve the upstream A001 and both outer register windows.
             // Other profiles keep WRAM disabled and only use their
