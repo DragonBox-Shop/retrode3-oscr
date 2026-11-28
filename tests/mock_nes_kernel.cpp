@@ -13,6 +13,7 @@ unsigned mapper = 0, ux_bank = 0, cn_bank = 0, ax_bank = 0;
 unsigned mmc_mode = 0, mmc_prg_bank = 0, mmc_chr_bank = 0;
 unsigned family_chr[8] = {};
 bool wx165_fe = true, wx165_wram_disabled = false;
+bool fs303_overlay = true, fs303_wram_disabled = false;
 bool family_pulse(unsigned m)
 {
     return m == 57 || m == 59 || m == 226 || m == 237 ||
@@ -128,7 +129,7 @@ unsigned outer_chr_bank(unsigned inner)
 }
 bool family_mmc3(unsigned m)
 {
-    return m == 165 || m == 224 || m == 245 || m == 64 || m == 76 || m == 88 || m == 95 || m == 118 ||
+    return m == 195 || m == 165 || m == 224 || m == 245 || m == 64 || m == 76 || m == 88 || m == 95 || m == 118 ||
            m == 119 || m == 154 || m == 158;
 }
 bool family_direct(unsigned m)
@@ -641,6 +642,12 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 195 && address >= 0x1000u && address < 0x1400u) {
+        const unsigned bank = family_chr[2];
+        // Documented power-on mapping: banks 28-2B are RAM.
+        if (fs303_overlay && (bank & 0xfcu) == 0x28u) return 0x5au;
+        return rom_chr[(bank * 1024u + (address & 0x3ffu)) % chr_size];
+    }
     if (mapper == 165 && address >= 0x1000u) {
         const unsigned value = family_chr[wx165_fe ? 4u : 2u];
         if ((address & 0x1ff0u) == 0x1fd0u) wx165_fe = false;
@@ -811,6 +818,15 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
 {
     init();
     if (!buf || size != 1) return -1;
+    if (mapper == 195 && mode == NES_MODE_CHR) {
+        const unsigned value = *static_cast<unsigned char *>(buf);
+        if (!fs303_wram_disabled || family_chr[2] != 0xcau ||
+            address != 0x1000u || value != mapped_chr(address) ||
+            std::getenv("RETRODE_MOCK_NES_WRITE_FAIL")) return -1;
+        fs303_overlay = false;
+        record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+        return 1;
+    }
     if (mode == NES_MODE_REG) {
         const unsigned value = *static_cast<unsigned char *>(buf);
         if (std::getenv("RETRODE_MOCK_NES_WRITE_FAIL") ||
@@ -1720,6 +1736,11 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             mmc_prg_bank = value;
         else return -1;
     } else if (family_mmc3(mapper)) {
+        if (mapper == 195 && address == 0xa001u && value == 0u) {
+            fs303_wram_disabled = true;
+            return 1;
+        }
+        if (mapper == 195 && !fs303_wram_disabled) return -1;
         if (mapper == 165 && address == 0xa001u && value == 0u) {
             wx165_wram_disabled = true;
             return 1;

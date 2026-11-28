@@ -1,5 +1,41 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## FS303 Mapper 195 und Reset-Audit (2026-11-28)
+
+- 189 von 195 Upstream-PRG-Switch-Faellen (96,92 Prozent).
+- 195: zunaechst nur 512/256 KiB PRG/CHR-ROM, Submapper 0,
+  ohne Batterie, 8 KiB CHR-RAM (Katalog Tianshi Zhi Yi 2
+  und Zuqiu Ziaojiang). Andere Layouts bleiben gesperrt.
+  Der dokumentierte GAL-Befehl ist ein PPU-Write auf
+  CHR-ROM-Bank CA (ROM-only, keine CHR-RAM-Overlays).
+  HAL setzt R2=CA, liest das vorhandene Byte an PPU 1000
+  und schreibt genau dieses Byte einmal mit NES_MODE_CHR;
+  danach unveraenderter generierter Upstream-Loop.
+  A001=0, keine CPU-RAM-Writes. Keine PPU-Writes bei Probe.
+  Referenz https://www.nesdev.org/wiki/INES_Mapper_195 ,
+  Kernel 8d8abdff: vorhandener NES_CHR-Write in
+  retrode3_cart.c. Tatsachliche GAL-Reaktion, Bus-Timing,
+  physische ROM-/Board-Variante und CRC noch zu testen.
+  Mock modelliert Overlay 28-2B, Befehlsdekodierung,
+  identisches Datenbyte und exakten Trace. Keine neue
+  generische PPU-Write-API. Build/Mock-Lauf offen.
+- 60 und 233: FCEUmm 60.c/233.c unterscheiden Soft-Reset
+  (Bankzaehler erhoehen bzw. Chip wechseln) von Power-on
+  (Zaehler auf 0). NES-Stecker hat keinen eigenen CPU-RESET;
+  physische M2-Pausen/Resetdetektor und Zustand nach
+  Stromwechsel muessen verifiziert werden. nes_close()
+  schliesst nur FD, kein garantierter Reset. Sannis 233
+  liest nur einen Chip und fordert manuelles Umschalten;
+  kein 1-MiB-Dump durch blosses Freischalten. 60 schreibt
+  8D8D und wartet, was nicht als generischer Reset
+  nachgewiesen ist. Beide weiter gesperrt.
+- 74: feste CHR-RAM-Ueberlagerung von ROM-Seiten 8/9;
+  kein belegter softwareseitiger Weg zum Original-ROM.
+  Quelle https://www.nesdev.org/wiki/INES_Mapper_074 .
+- Upstream, Generator, Patchliste, Kernel und master
+  unveraendert. Keine Hardwarefreigabe behauptet.
+
+
 ## Waixing 165 und CHR-Overlay-Grenzen (2026-11-28)
 
 - 188 von 195 Upstream-PRG-Switch-Faellen (96,41 Prozent).

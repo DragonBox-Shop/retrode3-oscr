@@ -148,6 +148,7 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {118, "TxSROM", "txsrom", RegisterFamily::Mmc3, 128, 256, 128, 128},
         {119, "TQROM", "tqrom", RegisterFamily::Mmc3, 128, 128, 64, 64},
         {165, "Waixing MMC3/MMC2 hybrid (ROM only)", "waixing165", RegisterFamily::Mmc3, 256, 512, 128, 256},
+        {195, "Waixing FS303 (no battery, switchable CHR overlay)", "waixing195", RegisterFamily::Mmc3, 512, 512, 256, 256},
         {154, "Namco 118 (single-screen)", "namco118", RegisterFamily::Mmc3, 128, 128, 128, 128},
         {158, "RAMBO-1 (mirroring)", "rambo1", RegisterFamily::Mmc3, 128, 128, 128, 128},
         {18, "Jaleco SS88006", "ss88006", RegisterFamily::Direct, 128, 128, 128, 256},
@@ -1411,6 +1412,37 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 return;
             case RegisterFamily::OuterMmc3: unsupported(); break; // handled above
             case RegisterFamily::Mmc3:
+                if (c.mapper == 195u) {
+                    // FS303's GAL decodes a PPU write to CHR bank CA as
+                    // ROM-only mode. The write data is irrelevant to the
+                    // GAL: mirror the current ROM byte to avoid contention.
+                    // Only the explicit non-battery 512/256 KiB profile
+                    // is approved. No other PPU writes or WRAM accesses.
+                    if (address == 0xa001u && data == 0x80u && !c.outer_initialized) {
+                        prg_register(0xa001u, 0u);
+                        if (c.chr_phase) {
+                            prg_register(0x8000u, 2u);
+                            prg_register(0x8001u, 0xcau);
+                            check_cancel(c.io);
+                            uint8_t byte = ReadBus().nes_byte(0x1000u, NesSpace::Chr);
+                            if (nes_write(0x1000u, &byte, 1, NES_MODE_CHR) != 1)
+                                throw std::runtime_error("NES FS303 CHR overlay disable failed");
+                        }
+                        c.outer_initialized = true;
+                        c.register_select = 0xffu;
+                        c.cache_valid = false;
+                        return;
+                    }
+                    if (!c.outer_initialized) unsupported();
+                    if (address == 0x8000u && data == (c.chr_phase ? 2u : 6u))
+                        c.register_select = data;
+                    else if (address == 0x8001u &&
+                             c.register_select == (c.chr_phase ? 2u : 6u) &&
+                             data < (c.chr_phase ? c.chr_kib : c.prg_kib / 8u))
+                        c.register_select = 0xffu;
+                    else unsupported();
+                    break;
+                }
                 if (c.mapper == 165u) {
                     // Both FD/FE selectors must point to the same 4 KiB
                     // ROM page while streaming across the latch addresses.
