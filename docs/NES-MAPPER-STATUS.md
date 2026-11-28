@@ -1,5 +1,30 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Waixing 165 und CHR-Overlay-Grenzen (2026-11-28)
+
+- 188 von 195 Upstream-PRG-Switch-Faellen (96,41 Prozent).
+- 165: nur Kataloggeometrien 256/256 oder 512/128 KiB
+  PRG/CHR-ROM, Submapper 0, 8 KiB NVRAM, 4 KiB CHR-RAM.
+  CHR-ROM-Seite 0 ueber Rohwert 1 statt 0 (RAM) waehlen;
+  R2 und R4 pro 4-KiB-Seite gleich setzen, damit FD/FE-
+  Latchwechsel beim Lesen die Bank nicht aendern. A001=0
+  statt 80. Keine RAM- oder PPU-Schreibzugriffe.
+  Referenzen FCEUmm mmc3.c M165CW, Mesen2 MMC3_165.h,
+  NESdev INES_Mapper_165. Physischer Alias 1 noch zu testen.
+- 252/253 bleiben gesperrt: FCEUmm 252_253.c und
+  NESdev FS306-Diskussion dokumentieren feste sowie
+  umschaltbare RAM-Overlays. 252 mask FE/06, 253 FE/04
+  bzw. FC/4C. Ein einfaches Bank-Read wuerde RAM statt
+  ROM liefern. Neuere 253-Varianten aendern Masken via
+  PPU-Write; nicht allgemein auf aeltere uebertragbar.
+  Keine CHR-Writes oder erfundenen ROM-Daten zur Freigabe.
+- Zwei Mock-Profile mit wechselndem FD/FE-Latch, Payload,
+  Header, Registertrace, Batterie-Sperre. Alle 29 Patch-
+  Anker sequenziell am gepinnten Source geprueft.
+  Build, Mock-Lauf und Hardwaretests offen; Upstream,
+  Generator, Kernel und master unveraendert.
+
+
 ## Nintendo NES-EVENT (105), NWC 1990 (2026-11-28)
 
 - 187 von 195 Upstream-PRG-Switch-Faellen (95,90 Prozent).

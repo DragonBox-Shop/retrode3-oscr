@@ -12,6 +12,7 @@ unsigned prg_size = 16384, chr_size = 8192;
 unsigned mapper = 0, ux_bank = 0, cn_bank = 0, ax_bank = 0;
 unsigned mmc_mode = 0, mmc_prg_bank = 0, mmc_chr_bank = 0;
 unsigned family_chr[8] = {};
+bool wx165_fe = true, wx165_wram_disabled = false;
 bool family_pulse(unsigned m)
 {
     return m == 57 || m == 59 || m == 226 || m == 237 ||
@@ -127,7 +128,7 @@ unsigned outer_chr_bank(unsigned inner)
 }
 bool family_mmc3(unsigned m)
 {
-    return m == 224 || m == 245 || m == 64 || m == 76 || m == 88 || m == 95 || m == 118 ||
+    return m == 165 || m == 224 || m == 245 || m == 64 || m == 76 || m == 88 || m == 95 || m == 118 ||
            m == 119 || m == 154 || m == 158;
 }
 bool family_direct(unsigned m)
@@ -640,6 +641,13 @@ unsigned char mapped_prg(unsigned address)
 }
 unsigned char mapped_chr(unsigned address)
 {
+    if (mapper == 165 && address >= 0x1000u) {
+        const unsigned value = family_chr[wx165_fe ? 4u : 2u];
+        if ((address & 0x1ff0u) == 0x1fd0u) wx165_fe = false;
+        if ((address & 0x1ff8u) == 0x1fe8u) wx165_fe = true;
+        if (!value) return 0x5au; // CHR-RAM, deliberately not ROM data.
+        return rom_chr[((value >> 2) * 4096u + (address & 0xfffu)) % chr_size];
+    }
     if (mapper == 224 && address >= 0x1000u && address < 0x1400u)
         return rom_chr[(mmc_chr_bank * 1024u + (address & 0x3ffu)) % chr_size];
     if (mapper == 331) {
@@ -1712,11 +1720,16 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             mmc_prg_bank = value;
         else return -1;
     } else if (family_mmc3(mapper)) {
-        if (address == 0x8000u && (value == 0 || value == 2 || value == 3 || value == 6))
+        if (mapper == 165 && address == 0xa001u && value == 0u) {
+            wx165_wram_disabled = true;
+            return 1;
+        }
+        if (mapper == 165 && !wx165_wram_disabled) return -1;
+        if (address == 0x8000u && (value == 0 || value == 2 || value == 3 || value == 6 || (mapper == 165 && value == 4)))
             mmc_mode = value;
         else if (address == 0x8001u) {
             if (mmc_mode == 6) mmc_prg_bank = value;
-            else if (mmc_mode == 0 || mmc_mode == 2 || mmc_mode == 3) {
+            else if (mmc_mode == 0 || mmc_mode == 2 || mmc_mode == 3 || (mapper == 165 && mmc_mode == 4)) {
                 if (mapper == 119 && value >= 64u) return -1;
                 family_chr[mmc_mode] = value;
             } else return -1;

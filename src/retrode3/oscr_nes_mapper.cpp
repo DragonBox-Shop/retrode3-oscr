@@ -147,6 +147,7 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {95, "Namco 118 (mirroring)", "namco118", RegisterFamily::Mmc3, 128, 128, 32, 32},
         {118, "TxSROM", "txsrom", RegisterFamily::Mmc3, 128, 256, 128, 128},
         {119, "TQROM", "tqrom", RegisterFamily::Mmc3, 128, 128, 64, 64},
+        {165, "Waixing MMC3/MMC2 hybrid (ROM only)", "waixing165", RegisterFamily::Mmc3, 256, 512, 128, 256},
         {154, "Namco 118 (single-screen)", "namco118", RegisterFamily::Mmc3, 128, 128, 128, 128},
         {158, "RAMBO-1 (mirroring)", "rambo1", RegisterFamily::Mmc3, 128, 128, 128, 128},
         {18, "Jaleco SS88006", "ss88006", RegisterFamily::Direct, 128, 128, 128, 256},
@@ -344,6 +345,7 @@ unsigned family_submapper_mask(unsigned mapper)
 }
 const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
 {
+    static const GeometryPair waixing165[] = {{256, 256}, {512, 128}};
     static const GeometryPair mindkids224[] = {{256, 256}, {1024, 0}};
     static const GeometryPair fds43[] = {{80, 8}};
     static const GeometryPair txc36[] = {{64, 64}, {128, 128}};
@@ -363,6 +365,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair pulse332[] = {{128, 64}, {256, 128}};
     static const GeometryPair cyclic45[] = {{256, 0}, {512, 512}, {1024, 1024}};
     switch (mapper) {
+    case 165: count = sizeof(waixing165) / sizeof(waixing165[0]); return waixing165;
     case 224: count = sizeof(mindkids224) / sizeof(mindkids224[0]); return mindkids224;
     case 43: count = sizeof(fds43) / sizeof(fds43[0]); return fds43;
     case 36: count = sizeof(txc36) / sizeof(txc36[0]); return txc36;
@@ -1408,6 +1411,27 @@ void generated_write(unsigned address, unsigned data, bool serial)
                 return;
             case RegisterFamily::OuterMmc3: unsupported(); break; // handled above
             case RegisterFamily::Mmc3:
+                if (c.mapper == 165u) {
+                    // Both FD/FE selectors must point to the same 4 KiB
+                    // ROM page while streaming across the latch addresses.
+                    // Selector zero means RAM, selector one aliases ROM page zero.
+                    if (!c.chr_phase && address == 0xa001u && data == 0x80u) {
+                        prg_register(0xa001u, 0u);
+                        c.cache_valid = false;
+                        return;
+                    }
+                    if (address == 0x8000u &&
+                        (c.chr_phase ? (data == 2u || data == 4u) : data == 6u))
+                        c.register_select = data;
+                    else if (address == 0x8001u &&
+                        (c.chr_phase ?
+                            ((c.register_select == 2u || c.register_select == 4u) &&
+                             (data == 1u || (data && !(data & 3u) && data < c.chr_kib))) :
+                            (c.register_select == 6u && data < c.prg_kib / 8u))) {
+                        c.register_select = 0xffu;
+                    } else unsupported();
+                    break;
+                }
                 if (c.mapper == 245u) {
                     // A12 is grounded; use both 2 KiB CHR selectors
                     // so the PRG A19 output does not depend on PPU A11.
