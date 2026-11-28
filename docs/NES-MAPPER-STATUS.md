@@ -1,5 +1,31 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## NewStar 331 und Namco-Alias 532 (2026-11-28)
+
+- 185 von 195 Upstream-PRG-Switch-Faellen (94,87 Prozent).
+- 331: 128/256/512 KiB PRG und 128/256/512 KiB CHR,
+  Submapper 0, ohne Batterie. E000 D0-D1 waehlen 128-KiB-
+  Outerbank; A000 D0-D2 PRG bzw. D3-D7 CHR. PRG im 16-KiB-
+  Modus statt zu langer 32-KiB-Dumps; CHR-Outerbank pro
+  32 Seiten korrigiert. Konfliktfreier Datenwert im jeweiligen
+  8-KiB-Registerfenster zwingend, sonst Abbruch. Kein C000,
+  keine RAM- oder Flash-Befehle. Referenzen: FCEUmm 12in1.c,
+  Mesen2 Bmc12in1.h und MapperFactory.cpp.
+- 532: Sannis CHINA_ER_SAN2, explizit als Duplikat von 19
+  markiert. Gepinnte PRG/CHR-Switch-Faelle unveraendert,
+  identische Namco-HAL-Registerfreigabe. Nur manuelles
+  nicht-batteriegepuffertes 256/256-KiB-Profil, Submapper 0.
+  Historische ID in NES2-Header erhalten; Emulatoren koennen
+  die kanonische 19 statt 532 benoetigen. Keine automatische
+  Identifikation oder Hardwarequalifikation behauptet.
+- Vier 331-Mock-Geometrien (inkl. verschiedener PRG/CHR-Groessen)
+  und ein 532-Mock-Profil. Capability-Liste, Payload, Header,
+  Registertrace, Batterie-/Submapper-Sperren. Alle 27 Patch-Anker
+  sequenziell am gepinnten Source geprueft. Build, Mock-Lauf,
+  physische Tests offen; Upstream, Generator, Kernel und master
+  unveraendert.
+
+
 ## Kaiser KS-122 und C&E G0151-1 (2026-11-28)
 
 - Mapper 175 und 246: 183 von 195 Upstream-PRG-Switch-Faellen (93,85 Prozent).

@@ -123,5 +123,15 @@
     "reason": "Mapper 246: four 2 KiB selectors require total KiB / 2 pages, not KiB / 8. Keep upstream four-register loop.",
     "before": "    case 246:\n      banks = OSCR::Util::power<2>(NES_CHR) / 2;\n      for (size_t i = 0; i < banks; i += 4) {\n        write_prg_byte(0x6004, (i | 0));\n        write_prg_byte(0x6005, (i | 1));\n        write_prg_byte(0x6006, (i | 2));\n        write_prg_byte(0x6007, (i | 3));\n        dumpBankCHR(0x0, 0x2000);\n      }\n      break;",
     "after": "    case 246:\n      banks = OSCR::Util::power<2>(NES_CHR) * 2;\n      for (size_t i = 0; i < banks; i += 4) {\n        write_prg_byte(0x6004, (i | 0));\n        write_prg_byte(0x6005, (i | 1));\n        write_prg_byte(0x6006, (i | 2));\n        write_prg_byte(0x6007, (i | 3));\n        dumpBankCHR(0x0, 0x2000);\n      }\n      break;"
+  },
+  {
+    "reason": "Mapper 331 NewStar: E000 D0-D1 select an outer 128 KiB PRG bank; leave D3=0 for 16 KiB mode. Read only the lower bank and omit C000 latch.",
+    "before": "      case 331:\n        banks = OSCR::Util::power<2>(NES_PRG);\n\n        for (size_t i = 0; i < banks; i++)\n        {\n          write_prg_byte(0xE000, i >> 3);\n          write_prg_byte(0xA000, i);\n          write_prg_byte(0xC000, i);\n          dumpBankPRG(0x0, 0x8000, base);\n        }\n        break;",
+    "after": "      case 331:\n        banks = OSCR::Util::power<2>(NES_PRG);\n\n        for (size_t i = 0; i < banks; i++)\n        {\n          write_prg_byte(0xE000, i >> 3);\n          write_prg_byte(0xA000, i & 7);\n          dumpBankPRG(0x0, 0x4000, base);\n        }\n        break;"
+  },
+  {
+    "reason": "Mapper 331: CHR outer bank is 128 KiB (32 x 4 KiB); correct E000 shift and mask inner A000 operand to eight bits.",
+    "before": "    case 331:\n      banks = OSCR::Util::power<2>(NES_CHR);\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0xE000, i >> 3);\n        write_prg_byte(0xA000, i << 3);\n        dumpBankCHR(0x0, 0x1000);\n      }\n      break;",
+    "after": "    case 331:\n      banks = OSCR::Util::power<2>(NES_CHR);\n      for (size_t i = 0; i < banks; i++) {\n        write_prg_byte(0xE000, i >> 5);\n        write_prg_byte(0xA000, (i & 31) << 3);\n        dumpBankCHR(0x0, 0x1000);\n      }\n      break;"
   }
 ]

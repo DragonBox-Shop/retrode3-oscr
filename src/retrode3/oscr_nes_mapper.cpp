@@ -176,6 +176,8 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {5, "MMC5", "mmc5", RegisterFamily::Mmc5, 128, 512, 128, 512},
         {16, "Bandai FCG / LZ93D50", "bandai-fcg", RegisterFamily::Bandai, 128, 256, 128, 256},
         {19, "Namco 163", "namco163", RegisterFamily::Namco, 128, 256, 128, 256},
+        {532, "CHINA_ER_SAN2 (legacy Namco 163 alias)", "namco163", RegisterFamily::Namco, 256, 256, 256, 256},
+        {331, "NewStar 12-in-1 / NS03", "newstar331", RegisterFamily::Direct, 128, 512, 128, 512},
         {175, "Kaiser KS-122", "kaiser175", RegisterFamily::Direct, 256, 256, 128, 128},
         {246, "C&E G0151-1 (ROM only)", "ce246", RegisterFamily::LowLatch, 512, 512, 512, 512},
         {27, "VRC4 derivative", "mapper27", RegisterFamily::Direct, 32, 32, 8, 8},
@@ -509,6 +511,7 @@ static bool direct_register_allowed(unsigned mapper, unsigned address, unsigned 
                ((address == 0x8000u || address == 0x9000u) && data < 64u);
     static const DirectRegisterRule rules[] = {
         {175, 0xa000, 0, 15},
+        {331, 0xe000, 0, 3}, {331, 0xa000, 0, 248},
         {168, 0x8000, 0, 192},
         {185, 0x8000, 0, 0}, {399, 0xe001, 0, 7},
         {104, 0x8000, 0, 4}, {104, 0xc000, 0, 15},
@@ -1450,6 +1453,17 @@ void generated_write(unsigned address, unsigned data, bool serial)
                         if (!c.chr_phase) unsupported();
                     } else if (c.chr_phase && data != 15u) unsupported();
                 }
+                if (c.mapper == 331u) {
+                    // Select 16 KiB PRG mode only. CHR uses D3-D7 of A000;
+                    // the outer two bits are independent of the inner latch.
+                    if (address == 0xe000u) {
+                        if (data >= (c.chr_phase ? c.chr_kib / 128u : c.prg_kib / 128u))
+                            unsupported();
+                    } else if (c.chr_phase ? (data & 7u) != 0u : data >= 8u)
+                        unsupported();
+                    address = safe_register_address(0x8000u, static_cast<uint8_t>(data),
+                        c.io, 0xe000u, address);
+                }
                 if (c.mapper == 396u) {
                     // Keep the decoded A13-A15 register window if the
                     // discrete board drives the ROM during writes.
@@ -1713,7 +1727,7 @@ uint8_t generated_read(unsigned address)
 void generated_namco_register(unsigned address, unsigned data)
 {
     GeneratedContext &c = context();
-    if (c.mapper != 19u ||
+    if ((c.mapper != 19u && c.mapper != 532u) ||
         !((address == 0xe000u && data < 32u) ||
           (address == 0xe800u && data == 0xc0u))) unsupported();
     prg_register(static_cast<uint16_t>(address), static_cast<uint8_t>(data));
