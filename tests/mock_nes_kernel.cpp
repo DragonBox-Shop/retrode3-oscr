@@ -34,11 +34,14 @@ bool family_outer(unsigned m)
 {
     switch (m) {
     case 12: case 37: case 44: case 45: case 47: case 49: case 115:
-    case 116: case 134: case 248: case 351: return true;
+    case 116: case 134: case 176: case 196: case 248: case 351: case 366: return true;
     default: return false;
     }
 }
 unsigned outer_reg[3] = {};
+unsigned mmc196_submapper = 1u;
+bool fk23c_initialized = false;
+bool gn45_ram_disabled = false;
 unsigned cyclic_reg[4] = {}, cyclic_pointer = 3u, cyclic_writes = 0u;
 unsigned cyclic_prg[2] = {};
 bool cyclic_started = false;
@@ -55,6 +58,8 @@ unsigned outer_prg_bank(unsigned inner)
     case 115: case 248: return ((outer_reg[0] & 0x40u) >> 1) | (inner & 31u);
     case 134: return (outer_reg[0] & 0x10u ? 64u : 0u) |
                      ((outer_reg[1] & 2u) << 4) | (inner & 31u);
+    case 176: return ((outer_reg[1] << 1) & ~31u) | (inner & 31u);
+    case 366: return outer_reg[0] | (inner & 15u);
     case 351: return ((outer_reg[1] & 0xfcu) >> 1) | (inner & 31u);
     default: return inner & 63u;
     }
@@ -72,6 +77,8 @@ unsigned outer_chr_bank(unsigned inner)
     case 116: return ((outer_reg[0] & 4u) << 6) | inner;
     case 134: return ((outer_reg[0] & 0x20u) << 4) |
                      ((outer_reg[1] & 0x20u) << 3) | inner;
+    case 176: return ((outer_reg[2] << 3) & ~255u) | (inner & 255u);
+    case 366: return (outer_reg[0] << 3) | (inner & 127u);
     case 351: return ((outer_reg[0] & 0xfcu) << 1) | inner;
     default: return inner;
     }
@@ -134,6 +141,10 @@ void init()
     initialized = true;
     const char *m = std::getenv("RETRODE_MOCK_NES_MAPPER");
     if (m) mapper = static_cast<unsigned>(std::atoi(m));
+    if (mapper == 196) {
+        const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
+        if (sub) mmc196_submapper = static_cast<unsigned>(std::atoi(sub));
+    }
     if (mapper == 23) {
         const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
         if (sub) vrc23_submapper = static_cast<unsigned>(std::atoi(sub));
@@ -744,6 +755,44 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         return 1;
     }
     if (family_outer(mapper)) {
+        if (mapper == 196) {
+            // Model actual wiring, not a permissive alias of $8001.
+            if (address == 0x8000u && (value == 2u || value == 6u))
+                mmc_mode = value;
+            else if (address == (mmc196_submapper == 1u ? 0x8002u : 0x8004u)) {
+                if (mmc_mode == 6u) mmc_prg_bank = value;
+                else if (mmc_mode == 2u) mmc_chr_bank = value;
+                else return -1;
+            } else return -1;
+            record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+            return 1;
+        }
+        if (mapper == 176 || mapper == 366) {
+            if (address == 0xa001u && value == 0u) {
+                if (mapper == 176) fk23c_initialized = true;
+                else gn45_ram_disabled = true;
+            } else if (mapper == 176 && fk23c_initialized) {
+                if (address == 0x5ff3u && value == 0u) {}
+                else if (address == 0x5ff0u && value == 1u) outer_reg[0] = value;
+                else if (address == 0x5ff1u) outer_reg[1] = value & 0x7fu;
+                else if (address == 0x5ff2u) outer_reg[2] = value;
+                else if (outer_reg[0] == 1u && address == 0x8000u &&
+                         (value == 2u || value == 6u)) mmc_mode = value;
+                else if (address == 0x8001u && mmc_mode == 6u) mmc_prg_bank = value;
+                else if (address == 0x8001u && mmc_mode == 2u) mmc_chr_bank = value;
+                else return -1;
+            } else if (mapper == 366 && gn45_ram_disabled) {
+                if (address >= 0x6800u && address <= 0x6830u && !(address & 15u))
+                    outer_reg[0] = address & 0x30u;
+                else if (address == 0x8000u && (value == 2u || value == 6u))
+                    mmc_mode = value;
+                else if (address == 0x8001u && mmc_mode == 6u) mmc_prg_bank = value;
+                else if (address == 0x8001u && mmc_mode == 2u) mmc_chr_bank = value;
+                else return -1;
+            } else return -1;
+            record_log("RETRODE_MOCK_NES_WRITELOG", address, value, mode);
+            return 1;
+        }
         if (address == 0xa001u && (value & 0xf8u) == 0x80u) {
             outer_writable = true;
             if (mapper == 44) outer_reg[0] = value & 7u;

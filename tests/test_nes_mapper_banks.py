@@ -27,7 +27,7 @@ def fixture_rom(mapper, prg_kib, chr_kib):
     prg = bytearray((i * 7 + (i >> 8) * 11 + (i >> 13) * 33 + 13 +
                      ((i >> 21) * 79 if mapper in (63, 228) else 0)) & 255
                     for i in range(prg_kib * 1024))
-    outer = mapper in (12, 37, 44, 45, 47, 49, 115, 116, 134, 225, 248, 255, 351)
+    outer = mapper in (12, 37, 44, 45, 47, 49, 115, 116, 134, 176, 196, 225, 248, 255, 351, 366)
     chr_data = bytearray((i * 5 + (i >> 8) * 17 +
                           (i >> 10) * 41 + 9 + ((i >> 18) * 53 if outer else 0)) & 255
                          for i in range(chr_kib * 1024))
@@ -256,7 +256,7 @@ class TestNesMapperBanks(unittest.TestCase):
         schema = cap["selection_schema"]
         field = next(f for f in schema["fields"] if f["id"] == "mapper")
         self.assertEqual(set(v["value"] for v in field["values"]
-                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 37, 38, 42, 44, 45, 47, 48, 49, 50, 56, 57, 58, 59, 61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 73, 75, 76, 77, 78, 79, 80, 82, 85, 86, 87, 88, 89, 90, 94, 95, 107, 111, 112, 113, 115, 116, 117, 118, 119, 120, 125, 134, 140, 146, 148, 152, 154, 155, 157, 158, 174, 177, 180, 184, 189, 200, 201, 202, 203, 206, 207, 209, 210, 211, 212, 213, 214, 221, 225, 226, 228, 229, 235, 237, 240, 241, 242, 248, 255, 268, 288, 289, 314, 332, 351})
+                             if v["read_supported"]), {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 37, 38, 42, 44, 45, 47, 48, 49, 50, 56, 57, 58, 59, 61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 73, 75, 76, 77, 78, 79, 80, 82, 85, 86, 87, 88, 89, 90, 94, 95, 107, 111, 112, 113, 115, 116, 117, 118, 119, 120, 125, 134, 140, 146, 148, 152, 154, 155, 157, 158, 174, 176, 177, 180, 184, 189, 196, 200, 201, 202, 203, 206, 207, 209, 210, 211, 212, 213, 214, 221, 225, 226, 228, 229, 235, 237, 240, 241, 242, 248, 255, 268, 288, 289, 314, 332, 351, 366})
 
     def test_bank_order_and_crc_for_mappers_2_3_4_7(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
@@ -1162,6 +1162,63 @@ class TestNesMapperBanks(unittest.TestCase):
             events = self.run_cli(mapper, [job], env)
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
+
+    def test_mmc3_fk23c_mrcm_gn45_profiles(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, sub, p, c in ((176, 0, 256, 128), (176, 0, 512, 512),
+                                  (196, 1, 128, 256), (196, 2, 128, 128),
+                                  (366, 0, 512, 512)):
+            name = "mmc3-variant-%d-%d-%d" % (mapper, sub, p)
+            selection = self.v3_override(p, c)
+            selection["parameters"].update(mapper=mapper, submapper=sub)
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_SUBMAPPER": str(sub),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, sub, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:])
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            expected = []
+            for chr_phase, banks in ((False, p // 8), (True, c)):
+                if mapper != 196:
+                    expected.append((0xa001, 0, 10))
+                if mapper == 176:
+                    expected.extend([(0x5ff3, 0, 10), (0x5ff0, 1, 10)])
+                for i in range(banks):
+                    if mapper == 176:
+                        expected.append((0x5ff2, (i & 0x700) >> 3, 10)
+                                        if chr_phase else (0x5ff1, (i & 0xe0) >> 1, 10))
+                    elif mapper == 366:
+                        expected.append((0x6800 + (((i & 0x380) >> 3)
+                                                 if chr_phase else (i & 0x70)), i & 255, 10))
+                    port = (0x8002 if sub == 1 else 0x8004) if mapper == 196 else 0x8001
+                    expected.extend([(0x8000, 2 if chr_phase else 6, 10),
+                                     (port, i & 255, 10)])
+            self.assertEqual(writes, expected)
+            os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(log))
+            if mapper == 196:
+                selection["parameters"].update(battery=False, submapper=3)
+                job["output"] += ".other-variant"
+                events = self.run_cli(mapper, [job], env)
+                self.assertEqual(events[-1]["event"], "error", events)
+                self.assertFalse(os.path.exists(log))
 
     def test_smd133_outer_register_windows_and_nes2_header(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))

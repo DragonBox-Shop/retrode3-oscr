@@ -1,5 +1,35 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## FK23C, MRCM und GN45 MMC3-Nachbauten (2026-11-28)
+
+- Drei weitere Mapper-IDs: 176, 196, 366. 125 von 195
+  Upstream-PRG-Switch-IDs mit begrenzten Freigaben.
+- 176: nur Submapper 0, 256/128 oder 512/512 KiB PRG/CHR,
+  ohne Batterie. Original 5FF3=0, 5FF0=1 und Outer-Bank-
+  Auswahl bleiben erhalten. A001=0 statt 80 setzt WRAM-Modus
+  zurueck, ohne RAM zu aktivieren. Kein Extended-MMC3/CNROM.
+- 196: 128 KiB PRG und 128/256 KiB CHR, Submapper 1/2.
+  Logisches MMC3-Datenregister 8001 wird auf 8002/8004
+  abgebildet. Submapper 0 unbekannt, 3 hat andere PRG-
+  Banklogik (189-artig), daher weiter gesperrt. Abweichende
+  physische Adresse nutzt ggf. anderen Kernel-Timingpfad.
+- 366: vorerst 512/512 KiB PRG/CHR, Submapper 0 ohne Batterie.
+  GN45 Outer-Latch bei 6800/6810/6820/6830, niemals A7
+  (WRAM/Lock). A001=0, kein RAM-Enable. Vergleich mit Mesen2
+  BmcGn45.h; kein Katalogeintrag, manuelle Auswahl. Physische
+  Latch-Initialisierung und Timing im Audit pruefen.
+- 52: Lock bis zum Reset und moegliches PRG-RAM-Overlay,
+  gemischte CHR-ROM/RAM-Varianten; noch keine Freigabe.
+- Quellen: gepinntes OSCR NES.cpp, Mesen2 Waixing/Fk23C.h,
+  Mmc3Variants/MMC3_196.h, BmcGn45.h;
+  https://www.nesdev.org/wiki/INES_Mapper_176 ,
+  https://www.nesdev.org/wiki/INES_Mapper_196 ,
+  https://www.nesdev.org/wiki/INES_Mapper_052 .
+- 5 weitere Mock-Konfigurationen. Sanni-Original, Generator,
+  Patchliste und Kernel unveraendert. Build, Mock-Lauf und
+  physische Tests noch offen.
+
+
 ## TXC, NTDEC und weitere Adress-Latches (2026-11-28)
 
 - 4 weitere Mapper-IDs: 189, 213, 221, 288. 122 von 195

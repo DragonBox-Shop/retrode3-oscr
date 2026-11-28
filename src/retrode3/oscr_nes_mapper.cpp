@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {176, "FK23C MMC3", "fk23c", RegisterFamily::OuterMmc3, 256, 512, 128, 512},
+        {196, "MRCM MMC3 rewired", "mmc3-196", RegisterFamily::OuterMmc3, 128, 128, 128, 256},
+        {366, "GN45 MMC3 multicart", "gn45", RegisterFamily::OuterMmc3, 512, 512, 512, 512},
         {56, "Kaiser KS202 / KS7022C", "kaiser202", RegisterFamily::Direct, 256, 256, 128, 128},
         {201, "Novel Diamond multicart", "multicart201", RegisterFamily::AddressLatch, 32, 128, 8, 64},
         {214, "NROM-128 multicart", "multicart214", RegisterFamily::AddressLatch, 16, 64, 8, 32},
@@ -264,6 +267,7 @@ const FamilyProfile *family_profile(unsigned mapper)
 unsigned family_submapper_mask(unsigned mapper)
 {
     switch (mapper) {
+    case 196: return (1u << 1) | (1u << 2); // physical A1/A2 wiring, normal PRG banking only.
     case 242: return 1u << 1; // ET-113 two-chip board only.
     case 116: return 7u; // Huang-1/2 single-game MMC3 mode, not reset multicart.
     case 16: return (1u << 4) | (1u << 5);
@@ -282,6 +286,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     static const GeometryPair fds42[] = {{128, 0}, {128, 128}};
     static const GeometryPair fds120[] = {{96, 0}};
     static const GeometryPair txc189[] = {{128, 128}, {256, 256}};
+    static const GeometryPair fk23c[] = {{256, 128}, {512, 512}};
     static const GeometryPair et113[] = {{640, 0}};
     static const GeometryPair et4310[] = {{256, 128}, {512, 256}, {1024, 512}, {2048, 1024}};
     static const GeometryPair active[] = {{256, 128}, {1536, 512}};
@@ -291,6 +296,7 @@ const GeometryPair *family_exact_geometries(unsigned mapper, std::size_t &count)
     case 42: count = sizeof(fds42) / sizeof(fds42[0]); return fds42;
     case 120: count = sizeof(fds120) / sizeof(fds120[0]); return fds120;
     case 189: count = sizeof(txc189) / sizeof(txc189[0]); return txc189;
+    case 176: count = sizeof(fk23c) / sizeof(fk23c[0]); return fk23c;
     case 45: count = sizeof(cyclic45) / sizeof(cyclic45[0]); return cyclic45;
     case 63: count = sizeof(ntdec) / sizeof(ntdec[0]); return ntdec;
     case 225: case 255: count = sizeof(et4310) / sizeof(et4310[0]); return et4310;
@@ -498,6 +504,14 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
             // MMC3 RAM-write-enable output gates that latch.
             if (mapper == 37u || mapper == 47u || mapper == 49u)
                 prg_register(0xa001u, 0x80u);
+            // FK23C: disable enhanced WRAM configuration explicitly,
+            // leaving the expansion bank registers accessible.
+            if (mapper == 176u)
+                prg_register(0xa001u, 0u);
+            // GN45 uses an independent address-decoded latch. Do not
+            // enable MMC3 WRAM or set the board's address-bit-7 lock.
+            if (mapper == 366u)
+                prg_register(0xa001u, 0u);
         }
         c.outer_initialized = true;
         return;
@@ -513,7 +527,12 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
         const unsigned banks = c.chr_phase ? c.chr_kib : c.prg_kib / 8u;
         if (c.register_select != (c.chr_phase ? 2u : 6u) || data >= banks)
             unsupported();
-        prg_register(0x8001u, static_cast<uint8_t>(data & 0xffu));
+        // MRCM wires the MMC3 A0 input to a different CPU pin.
+        // Keep the upstream logical selector and bank loop; translate
+        // only the data-register address for known physical variants.
+        const uint16_t port = mapper == 196u ?
+            (c.submapper == 1u ? 0x8002u : 0x8004u) : 0x8001u;
+        prg_register(port, static_cast<uint8_t>(data & 0xffu));
         return;
     }
     bool allowed = false;
@@ -544,6 +563,24 @@ static void outer_mmc3_write(GeneratedContext &c, unsigned address, unsigned dat
         allowed = (address == 0x6000u && (data == 0u || (c.chr_phase && data == 0x20u))) ||
                   (address == 0x6001u &&
                    (c.chr_phase ? (data & ~0x30u) == 0u : data < 4u));
+        break;
+    case 176:
+        // FK23C submapper 0, MMC3 256 KiB PRG mode. The upstream
+        // sequence selects only ROM, never extended MMC3 or CNROM.
+        allowed = (address == 0x5ff3u && data == 0u) ||
+                  (address == 0x5ff0u && data == 1u) ||
+                  (!c.chr_phase && address == 0x5ff1u &&
+                   (data & ~0x10u) == 0u) ||
+                  (c.chr_phase && address == 0x5ff2u &&
+                   (data & ~0x20u) == 0u);
+        break;
+    case 366:
+        // GN45 address-latch: A4/A5 select outer block; A7 would
+        // switch to WRAM and lock the latch. Only four safe addresses.
+        allowed = c.chr_phase ?
+            (data < c.chr_kib && address == 0x6800u + ((data & 0x380u) >> 3)) :
+            (data < c.prg_kib / 8u && address == 0x6800u + (data & 0x70u));
+        allowed = allowed && address <= 0x6830u;
         break;
     case 351:
         allowed = (address == 0x5002u && data == 0u) ||
