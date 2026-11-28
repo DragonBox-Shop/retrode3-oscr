@@ -41,6 +41,7 @@ class JsonReaderV3 {
     const std::string &s;
     std::size_t p;
     unsigned nodes;
+    const unsigned max_nodes;
     char peek() const { return p == s.size() ? '\0' : s[p]; }
     void ws() { while (peek() == ' ' || peek() == '\t' || peek() == '\r' || peek() == '\n') ++p; }
     void expect(char ch) {
@@ -116,7 +117,7 @@ class JsonReaderV3 {
         return out;
     }
     JsonV3 value(unsigned depth) {
-        if (depth > 20 || ++nodes > 2048)
+        if (depth > 20 || ++nodes > max_nodes)
             throw std::runtime_error("JSON nesting/complexity exceeded");
         ws();
         JsonV3 v;
@@ -168,7 +169,8 @@ class JsonReaderV3 {
         return v;
     }
 public:
-    explicit JsonReaderV3(const std::string &input) : s(input), p(0), nodes(0) {}
+    explicit JsonReaderV3(const std::string &input, unsigned node_limit = 2048)
+        : s(input), p(0), nodes(0), max_nodes(node_limit) {}
     JsonV3 parse() {
         JsonV3 v = value(0);
         ws();
@@ -179,6 +181,13 @@ public:
 inline JsonV3 parse_json_v3(const std::string &s) {
     if (s.size() > 65536) throw std::runtime_error("JSON document too large");
     return JsonReaderV3(s).parse();
+}
+// Core capability schemas contain many declarative enum values and rules.
+// Give only this document class a larger, still bounded node budget.
+// Incoming commands, probe results and read details retain 2048 nodes.
+inline JsonV3 parse_capability_json_v3(const std::string &s) {
+    if (s.size() > 65536) throw std::runtime_error("JSON document too large");
+    return JsonReaderV3(s, 8192).parse();
 }
 inline std::string json_quote_v3(const std::string &s) {
     static const char hex[] = "0123456789abcdef";

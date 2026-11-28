@@ -143,7 +143,13 @@ native-nes-module: verify-nes-mapper-sequences build/migration/oscr_nes_nrom.pic
 		src/retrode3/oscr_nes_adapter.cpp build/migration/retrode3-lib.pic.o \
 		build/migration/oscr_nes_nrom.pic.o -o build/migration/nes.so
 
-test-native-nes-module: test-nes-mmc1-plan verify-nes-mapper-sequences build/migration/oscr_nes_nrom.pic.o test-core-registry
+.PHONY: test-json-v3-limits
+test-json-v3-limits:
+	mkdir -p build/migration
+	$(CXX) $(NATIVE_CXXFLAGS) $(NATIVE_INCLUDES) tests/json_v3_limits_test.cpp -o build/migration/json_v3_limits_test
+	./build/migration/json_v3_limits_test
+
+test-native-nes-module: test-json-v3-limits test-nes-mmc1-plan verify-nes-mapper-sequences build/migration/oscr_nes_nrom.pic.o test-core-registry
 	mkdir -p build/migration/real-nes-fixture
 	$(CXX) $(NATIVE_CXXFLAGS) -fPIC -shared -Wl,-z,defs -DRETRODE3_TESTING $(NATIVE_INCLUDES) \
 		src/retrode3/read_bus.cpp src/retrode3/oscr_nes_posix.cpp \

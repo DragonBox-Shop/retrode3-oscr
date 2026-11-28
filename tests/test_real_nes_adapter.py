@@ -350,7 +350,18 @@ class TestRealNesAdapter(unittest.TestCase):
                  "candidate_id": "nrom-0226"}}
         ])
         self.assertEqual(rc, 0, errors)
-        cap = [x for x in events if x["event"] == "capabilities"][0]
+        caps = [x for x in events if x["event"] == "capabilities"]
+        self.assertEqual(len(caps), 1, events)
+        cap = caps[0]
+        def node_count(value):
+            if isinstance(value, dict):
+                return 1 + sum(node_count(v) for v in value.values())
+            if isinstance(value, list):
+                return 1 + sum(node_count(v) for v in value)
+            return 1
+        schema_nodes = node_count(cap["selection_schema"])
+        self.assertGreater(schema_nodes, 2048)
+        self.assertLessEqual(schema_nodes, 8192)
         self.assertEqual(cap["selection_schema"]["schema_version"], 1)
         self.assertEqual(cap["selection_schema"]["schema_id"], "nes-layout-v1")
         self.assertIn("override", cap["selection_schema"]["selection_modes"])

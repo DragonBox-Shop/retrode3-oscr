@@ -242,7 +242,7 @@ int compatible(std::string const &file, Core const &core,
                                     if (!v3->capabilities_json(payload.data(), payload.size(), error, sizeof(error)) &&
                                         std::memchr(payload.data(), '\0', payload.size())) {
                                         try {
-                                            const retrode3::JsonV3 schema = retrode3::parse_json_v3(payload.data());
+                                            const retrode3::JsonV3 schema = retrode3::parse_capability_json_v3(payload.data());
                                             probe_without_sense = schema.has("probe_without_sense") &&
                                                 schema.at("probe_without_sense").kind == retrode3::JsonV3::Boolean &&
                                                 schema.at("probe_without_sense").boolean &&
@@ -1021,7 +1021,8 @@ void read_rom_v2(retrode3::NdjsonProtocol &stream,
 
 /* Generic v3 has no mapper, ROM geometry, voltage or console-specific data
  * in the host. Live adapter callbacks are the final safety authority. */
-retrode3::JsonV3 core_document_v3(retrode3_core_json_v3_fn callback)
+retrode3::JsonV3 core_document_v3(retrode3_core_json_v3_fn callback,
+                                   bool capability = false)
 {
     std::vector<char> payload(65536, '\0');
     char error[256] = {};
@@ -1029,7 +1030,8 @@ retrode3::JsonV3 core_document_v3(retrode3_core_json_v3_fn callback)
         throw std::runtime_error(error[0] ? safe_cstr(error, sizeof(error))
                                           : "core JSON callback failed");
     std::string json = safe_cstr(payload.data(), payload.size());
-    retrode3::JsonV3 doc = retrode3::parse_json_v3(json);
+    retrode3::JsonV3 doc = capability ? retrode3::parse_capability_json_v3(json)
+                                      : retrode3::parse_json_v3(json);
     if (doc.kind != retrode3::JsonV3::Object)
         throw std::runtime_error("core JSON document must be an object");
     return doc;
@@ -1037,7 +1039,7 @@ retrode3::JsonV3 core_document_v3(retrode3_core_json_v3_fn callback)
 
 retrode3::JsonV3 capability_schema_v3(OpenCore &module)
 {
-    retrode3::JsonV3 schema = core_document_v3(module.api3->capabilities_json);
+    retrode3::JsonV3 schema = core_document_v3(module.api3->capabilities_json, true);
     if (schema.at("schema_version").number() != 1 ||
         schema.at("schema_id").text().empty() ||
         schema.at("schema_id").text().size() > 63 ||
