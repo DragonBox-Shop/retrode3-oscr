@@ -82,6 +82,53 @@ class TestNesMapperBanks(unittest.TestCase):
                     "chr_kib": chr_size, "mirroring": "horizontal",
                     "battery": False}}
 
+    def test_hardware_blocked_mapper29_and_74_never_write(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c, battery, crc, reason in (
+                (29, 128, 0, False, "98D60CF2", "EXP0"),
+                (74, 512, 256, True, "054BD3E9", "CHR-RAM")):
+            name = "blocked-%d" % mapper
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_BLOCKED_PROBE": "1",
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            info = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                        "request_id": name}], env)[-1]
+            self.assertEqual(info["event"], "probe_result", info)
+            matches = [x for x in info["candidates"] if x["mapper"] == mapper
+                       and x["payload_crc32_expected"] == crc]
+            self.assertEqual(len(matches), 1, info)
+            candidate = matches[0]
+            self.assertFalse(candidate["read_supported"])
+            self.assertIn(reason, candidate["reason"])
+            self.assertTrue(info["selection_required"])
+            layouts = [x for x in info["read_layouts"]
+                       if x["id"] == candidate["layout_id"]]
+            self.assertEqual(len(layouts), 1, info)
+            self.assertFalse(layouts[0]["read_supported"])
+            self.assertIn(reason, layouts[0]["reason"])
+            self.assertFalse(os.path.exists(log))
+            override = self.v3_override(p, c)
+            override["parameters"].update(mapper=mapper, battery=battery)
+            for mode, fields in (("auto", {}),
+                                 ("candidate", {"candidate_id": candidate["id"]}),
+                                 ("layout", {"layout_id": candidate["layout_id"]}),
+                                 ("override", {"parameters": override["parameters"]})):
+                output = os.path.join(self.temp.name, name + "-" + mode + ".nes")
+                selection = {"version": 1, "schema_id": "nes-layout-v1", "mode": mode}
+                selection.update(fields)
+                job = {"command": "read_rom", "core": "nes", "request_id": name + mode,
+                       "output": output, "selection": selection}
+                result = self.run_cli(mapper, [job], env)[-1]
+                self.assertEqual(result["event"], "error", result)
+                self.assertFalse(os.path.exists(output))
+                self.assertFalse(os.path.exists(log))
+            job = self.cmd(mapper, p, c, name + "-legacy")
+            job["battery"] = int(battery)
+            result = self.run_cli(mapper, [job], env)[-1]
+            self.assertEqual(result["event"], "error", result)
+            self.assertFalse(os.path.exists(job["output"]))
+            self.assertFalse(os.path.exists(log))
+
     def test_waixing_vrc4_rom_overlay(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
         for mapper, c, fix in ((252, 128, [211,208,212,98]),

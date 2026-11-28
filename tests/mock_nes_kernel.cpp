@@ -212,6 +212,8 @@ void init()
         if (mapper == 13) { prg_size = 32768u; chr_size = 0u; }
         if (mapper == 71) { prg_size = 131072u; chr_size = 0u; }
         if (mapper == 206) { prg_size = 131072u; chr_size = 65536u; }
+        if (mapper == 29) { prg_size = 128u * 1024u; chr_size = 0u; }
+        if (mapper == 74) { prg_size = 512u * 1024u; chr_size = 256u * 1024u; }
         if (mapper == 268) {
             prg_size = 512u * 1024u; chr_size = 0u;
             const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
@@ -229,6 +231,20 @@ void init()
         rom_chr.resize(chr_size);
         for (unsigned i = 0; i < prg_size; ++i) rom_prg[i] = pattern_prg(i);
         for (unsigned i = 0; i < chr_size; ++i) rom_chr[i] = pattern_chr(i);
+        if ((mapper == 29 || mapper == 74) &&
+            std::getenv("RETRODE_MOCK_NES_BLOCKED_PROBE")) {
+            // Copyright-free zero blocks plus CRC patches for the pinned
+            // Glider - Mad House and Robot War IV catalog fingerprints.
+            const unsigned char first29[] = {0x55, 0x31, 0x22, 0x59};
+            const unsigned char last29[] = {0x82, 0xc9, 0xb1, 0xc8};
+            const unsigned char first74[] = {0x7d, 0xc0, 0xe2, 0x53};
+            const unsigned char last74[] = {0x16, 0xc3, 0x94, 0x82};
+            std::memset(&rom_prg[0], 0, 512);
+            std::memset(&rom_prg[prg_size - 8192u], 0, 512);
+            std::memcpy(&rom_prg[508], mapper == 29 ? first29 : first74, 4);
+            std::memcpy(&rom_prg[prg_size - 8192u + 508],
+                        mapper == 29 ? last29 : last74, 4);
+        }
         if (mapper == 253) {
             wx_compare = 0x04u;
             if (std::getenv("RETRODE_MOCK_NES_OVERLAY_LATE")) {
@@ -393,6 +409,12 @@ void init()
 }
 unsigned char mapped_prg(unsigned address)
 {
+    if (mapper == 29 || mapper == 74) {
+        // Only the power-on probe windows matter: no writes are permitted.
+        if (address >= 0xe000u)
+            return rom_prg[prg_size - 8192u + (address & 0x1fffu)];
+        return rom_prg[address & 0x7fffu];
+    }
     if (mapper == 252 || mapper == 253) {
         const unsigned page = address < 0xa000u ? 0u : address < 0xc000u ? wx_prg :
             address < 0xe000u ? 30u : 31u;
@@ -863,6 +885,13 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
                          std::uint16_t size, int mode)
 {
     init();
+    if (mapper == 29 || mapper == 74) {
+        // Log even rejected attempts, so a failed write cannot masquerade
+        // as a successful pre-write safety rejection in the regression.
+        record_log("RETRODE_MOCK_NES_WRITELOG", address,
+                   buf && size ? *static_cast<unsigned char *>(buf) : 0u, mode);
+        return -1;
+    }
     if (!buf || size != 1) return -1;
     if (mapper == 252 || mapper == 253) {
         const unsigned value = *static_cast<unsigned char *>(buf);

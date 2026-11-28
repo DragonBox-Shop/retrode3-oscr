@@ -27,6 +27,15 @@ int fail(char *error, size_t capacity, char const *reason)
     return -1;
 }
 
+const char *nes_read_block_reason(unsigned mapper)
+{
+    switch (mapper) {
+        case 29: return "Mapper 29: EXP0 flash write protection not verified";
+        case 74: return "Mapper 74: CHR-ROM banks 8 and 9 hidden by CHR-RAM";
+        default: return "Hardware read not approved";
+    }
+}
+
 void hex_header(char const *hex, unsigned char *header)
 {
     for (unsigned i = 0; i < 16; ++i) {
@@ -1081,7 +1090,8 @@ int fast_probe_json_v3(char *out, size_t len, char *err, size_t cap)
             + ",\"chr_kib\":" + std::to_string(c.chr_kib)
             + ",\"payload_crc32_expected\":" + retrode3::json_quote_v3(crc)
             + ",\"read_supported\":" + (c.read_supported ? "true" : "false")
-            + (c.read_supported ? "" : ",\"reason\":\"Hardware read not approved\"")
+            + (c.read_supported ? "" : ",\"reason\":" +
+               retrode3::json_quote_v3(nes_read_block_reason(c.mapper)))
             + "}";
     }
     json += "],\"read_layouts\":[";
@@ -1095,6 +1105,8 @@ int fast_probe_json_v3(char *out, size_t len, char *err, size_t cap)
             + ",\"prg_kib\":" + std::to_string(l.prg_kib)
             + ",\"chr_kib\":" + std::to_string(l.chr_kib)
             + ",\"read_supported\":" + (l.read_supported ? "true" : "false")
+            + (!l.read_supported && (l.mapper == 29u || l.mapper == 74u) ?
+               ",\"reason\":" + retrode3::json_quote_v3(nes_read_block_reason(l.mapper)) : "")
             + "}";
     }
     json += "]}";

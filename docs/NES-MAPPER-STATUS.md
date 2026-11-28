@@ -1,5 +1,36 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Letzte zwei Mapper: Hardwaregrenzen und Sperrregression (2026-11-28)
+
+- 29 (RET-CUFROM): NES-Stecker Pin 16 ist EXP0. Im originalen
+  Sanni-NES-Adapter (KiCad-Layout, U1 Pad 16) ist EXP_0 als
+  unconnected / no_connect eingetragen:
+  https://github.com/sanni/cartreader/blob/060d8ae0bf4be40bfc6a368bf6fbf7b594b3884d/hardware/nes_adapter/nes_adapter.kicad_pcb
+  Das belegt nicht den Pegel am Retrode3-Plugin oder auf der
+  konkreten Cartridge. Laut https://www.nesdev.org/wiki/INES_Mapper_029
+  muss EXP0 beim CPU-Write high sein, damit nur das Banklatch
+  und nicht Flash-WE angesprochen wird. Plugin-Schaltplan und
+  garantierter Pegel inklusive Einschalt-/Bus-Zustaende fehlen.
+  Keine Freigabe und keine experimentellen Flash-Writes.
+- 74: https://www.nesdev.org/wiki/INES_Mapper_074 beschreibt feste
+  Umleitung der 1-KiB-CHR-Baenke 8/9 auf RAM durch 74LS138/139.
+  Alle fuenf gepinnten Mapper-74-Katalogeintraege haben 256 KiB
+  CHR-ROM. Ohne nachgewiesenen alternativen ROM-Zugriff lassen
+  sich diese zwei KiB nicht als exakter ROM-Dump lesen.
+  Kein Auffuellen mit RAM, Nullbytes oder CRC-Korrekturdaten.
+- Die v3-Probe liefert jetzt konkrete Gruende fuer beide
+  gesperrten Kandidaten/Layouts statt nur generischer Meldung.
+  Neue synthetische CRC-Probe-Fixtures fuer echte Katalog-IDs
+  (Glider - Mad House und Robot War IV) testen die Sperre fuer
+  Auto-, Kandidaten-, Layout-, Override- und Legacy-Auswahl.
+  Der Mock protokolliert auch abgewiesene Schreibversuche.
+  Python-/C++-Build und Ausfuehrung des nativen Tests stehen
+  noch aus; keine physische Hardwarequalifikation.
+- Stand bleibt 193/195 Upstream-PRG-Faelle implementiert,
+  keine Freigabe der letzten beiden durch die Regression.
+  Naechstes: native Tests inklusive 252/253, dann vollstaendiger
+  Timing-/Bus-Audit gemaess AGENTS.md. Kernel/master unveraendert.
+
 ## Waixing VRC4 und die letzten Hardwaregrenzen (2026-11-28)
 
 - 252: 256/128 KiB, Submapper 0, Batterie erforderlich.
