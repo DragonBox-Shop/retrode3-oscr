@@ -237,6 +237,9 @@ const FamilyProfile *family_profiles(std::size_t &count)
         {213, "32K address multicart", "multicart213", RegisterFamily::AddressLatch, 128, 128, 64, 64},
         {221, "NTDEC 400-in-1", "multicart221", RegisterFamily::AddressLatch, 512, 512, 0, 0},
         {288, "GK CX-1", "multicart288", RegisterFamily::AddressLatch, 128, 128, 64, 64},
+        {232, "Camerica BF9096 (Quattro)", "bf9096", RegisterFamily::Latch, 256, 256, 0, 0},
+        {312, "Kaiser KS7013B", "ks7013b", RegisterFamily::LowLatch, 128, 128, 0, 0},
+        {552, "Taito X1-017 (physical ROM order)", "x1017-physical", RegisterFamily::LowLatch, 128, 128, 128, 256},
         {261, "NTDEC 810544-C-A1", "ntdec261", RegisterFamily::AddressLatch, 256, 256, 128, 128},
         {319, "HP-898F / KD-7/9-E", "hp898f", RegisterFamily::LowLatch, 128, 128, 64, 64},
         {470, "INX-007T-V01 (ROM read)", "aorom-outer470", RegisterFamily::LowLatch, 1024, 1024, 0, 0},
@@ -482,6 +485,7 @@ static bool latch_register_allowed(unsigned mapper, unsigned data)
     case 70: case 152: return (data & ~0x7fu) == 0;
     case 89: return (data & ~0xf7u) == 0;
     case 180: return data < 8u;
+    case 232: return data <= 3u || (data <= 24u && !(data & 7u));
     case 34: case 96: return data < 4u;
     case 39: return data < 32u;
     case 241: return data < 16u;
@@ -725,6 +729,10 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     }
     bool allowed = false;
     switch (c.mapper) {
+    case 312:
+        // KS7013B decodes a PRG bank latch below $8000.
+        allowed = !c.chr_phase && address == 0x6000u && data < c.prg_kib / 16u;
+        break;
     case 319:
         // A2 selects the PRG/CHR latch. PRG uses NROM-256
         // (bit 6 set), no unrelated solder-pad or RAM access.
@@ -780,6 +788,21 @@ static void low_latch_write(GeneratedContext &c, unsigned address, unsigned data
     case 240:
         allowed = address == 0x5fffu &&
                   (c.chr_phase ? data < 16u : data < 0x40u && !(data & 15u));
+        break;
+    case 552:
+        // X1-017 physical PRG address order reverses the six register
+        // bits; bound the decoded bank, not the numeric register byte.
+        // No RAM permission or IRQ registers are touched.
+        if (!c.chr_phase) {
+            unsigned bank = 0;
+            for (unsigned bit = 0; bit < 6u; ++bit)
+                bank |= ((data >> bit) & 1u) << (5u - bit);
+            allowed = address == 0x7efau && data < 64u && bank < c.prg_kib / 8u;
+        } else {
+            allowed = (address == 0x7ef6u && data == 0u) ||
+                ((address == 0x7ef0u || address == 0x7ef1u) &&
+                 !(data & 1u) && data < c.chr_kib);
+        }
         break;
     case 80: case 82: case 207:
         // X1-005/X1-017 share the two 2 KiB CHR selectors.
@@ -1119,7 +1142,16 @@ void generated_write(unsigned address, unsigned data, bool serial)
                      (c.chr_phase ? data >= c.chr_kib / 8u :
                       (data & 3u) || data / 4u >= c.prg_kib / 16u))))
                     unsupported();
-                if (c.mapper == 15u) {
+                if (c.mapper == 232u) {
+                    // Normal BF9096 wiring only: outer bits D4/D3 in
+                    // the lower half, inner D1/D0 in the upper half.
+                    // Preserve A14 when finding a conflict-free address.
+                    if (c.chr_phase || c.submapper != 0u ||
+                        !((address == 0x8000u && data <= 24u && !(data & 7u)) ||
+                          (address == 0xc000u && data < 4u))) unsupported();
+                    address = safe_register_address(static_cast<uint16_t>(address),
+                        static_cast<uint8_t>(data), c.io, 0x4000u, address & 0x4000u);
+                } else if (c.mapper == 15u) {
                     // A0/A1 encode the PRG mode. Relocating a conflict
                     // write must not accidentally select another mode.
                     if (c.chr_phase || address != 0x8000u ||

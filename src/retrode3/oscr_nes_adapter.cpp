@@ -491,6 +491,8 @@ void synthetic_header(unsigned mapper, unsigned submapper,
     // The currently approved manual SMD133 profile is specifically
     // 512 KiB PRG and 256 KiB volatile CHR RAM (64 << 12 bytes).
     if (mapper == 268u) header[11] = 0x0cu;
+    if (mapper == 312u) header[11] = 7u; // KS7013B: 8 KiB CHR-RAM.
+    if (mapper == 552u) header[10] = 7u; // 5 KiB internal RAM, rounded to 8 KiB for NES2.
     if (mapper == 470u) header[11] = 7u; // INX-007T-V01: 8 KiB CHR-RAM.
     if (mapper == 34u) header[11] = 7u; // BNROM: 8 KiB CHR-RAM.
     if (mapper == 96u) {

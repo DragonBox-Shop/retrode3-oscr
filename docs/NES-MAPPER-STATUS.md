@@ -1,5 +1,34 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Quattro BF9096, Kaiser KS7013B und X1-017 (2026-11-28)
+
+- Drei weitere Mapper-IDs: 232, 312, 552. 134 von 195 Upstream-
+  PRG-Switch-IDs mit begrenzten Freigaben.
+- 232: 256 KiB PRG / CHR-RAM, Submapper 0, normale BF9096-
+  Verdrahtung. Outer D4/D3 im unteren PRG-Fenster, Inner
+  D1/D0 im oberen. Konfliktfreie Adressen erhalten A14.
+  Generator setzt historische CRC-Heuristik auf null; die
+  normale Upstream-Schleife entspricht Submapper 0. Varianten
+  mit vertauschten Outer-Bits (Submapper 1) bleiben gesperrt.
+- 312: 128 KiB PRG / 8 KiB CHR-RAM, Submapper 0. Nur 6000
+  als Banklatch, kein RAM. KS7013 und KS7013B nicht gleichsetzen;
+  Katalogzuordnung bei Hardwaretest anhand PCB/CRC pruefen.
+- 552: X1-017 mit physischer PRG-Bankreihenfolge; 128 KiB PRG,
+  128/256 KiB CHR, Submapper 0 ohne Batterie. Die sechs
+  PRG-Datenbits werden wie im Original vertauscht. Keine
+  RAM-Permission- oder IRQ-Writes. Manuelles NES2-Profil;
+  5 KiB internes RAM auf 8 KiB Header-Groesse aufgerundet
+  (5 KiB nicht exakt darstellbar). Batterievarianten gesperrt.
+- Vier Mock-Konfigurationen fuer vollstaendigen Payload,
+  Registertrace, NES2-Header und schreibfreie Probe;
+  Batterie- und 232-Submapper-1-Negativtests.
+- Referenzen: Mesen2 Codemasters/BF9096.h, Kaiser/Kaiser7013B.h,
+  Taito/TaitoX1017.h; https://www.nesdev.org/wiki/Taito_X1-017 ,
+  https://forums.nesdev.org/viewtopic.php?t=25978 .
+- Sanni-Original, Generator, Patchliste und Kernel unveraendert.
+  Build, Mock-Lauf und physische Tests noch offen.
+
+
 ## NTDEC, HP-898F und Retro-Bit INX-007T (2026-11-28)
 
 - Drei weitere Mapper-IDs: 261, 319, 470. 131 von 195 Upstream-

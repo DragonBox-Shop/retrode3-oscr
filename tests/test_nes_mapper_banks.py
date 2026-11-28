@@ -1163,6 +1163,64 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
 
+    def test_quattro_kaiser_and_physical_x1017(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c in ((232, 256, 0), (312, 128, 0),
+                             (552, 128, 128), (552, 128, 256)):
+            name = "quattro-kaiser-x1017-%d-%d" % (mapper, c)
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            log = os.path.join(self.temp.name, name + ".writes")
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_WRITELOG": log}
+            events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
+                                           "request_id": name + "-probe"}], env)
+            self.assertEqual(events[-1]["event"], "probe_result", events)
+            self.assertFalse(os.path.exists(log))
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "result", (mapper, c, events))
+            with io.open(output, "rb") as handle:
+                actual = handle.read()
+            self.assertEqual(actual[16:], fixture_rom(mapper, p, c)[16:])
+            with io.open(log, "r", encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            if mapper == 232:
+                expected = []
+                for outer in range(4):
+                    expected.append((0, outer << 3, 10))
+                    expected.extend((0x4000, i, 10) for i in range(4))
+                self.assertEqual([(addr & 0x4000, v, mode)
+                                  for addr, v, mode in writes], expected)
+                self.assertTrue(all(addr >= 0x8000 for addr, v, mode in writes))
+            elif mapper == 312:
+                self.assertEqual(writes, [(0x6000, i, 10) for i in range(8)])
+                self.assertEqual(actual[11], 7)
+            else:
+                expected = [(0x7efa, int(format(i, "06b")[::-1], 2), 10)
+                            for i in range(p // 8)]
+                expected.append((0x7ef6, 0, 10))
+                for i in range(0, c // 2, 2):
+                    expected.extend([(0x7ef0, i << 1, 10), (0x7ef1, (i + 1) << 1, 10)])
+                self.assertEqual(writes, expected)
+                self.assertEqual(actual[8], 2)
+                self.assertEqual(actual[10], 7)
+            os.unlink(log)
+            selection["parameters"]["battery"] = True
+            job["output"] += ".blocked"
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(log))
+            if mapper == 232:
+                selection["parameters"].update(battery=False, submapper=1)
+                job["output"] += ".swapped"
+                events = self.run_cli(mapper, [job], env)
+                self.assertEqual(events[-1]["event"], "error", events)
+                self.assertFalse(os.path.exists(log))
+
     def test_ntdec_hp898f_and_inx_outer_latches(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
         for mapper, p, c in ((261, 256, 128), (319, 128, 64), (470, 1024, 0)):

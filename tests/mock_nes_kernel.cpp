@@ -24,13 +24,14 @@ bool family_address(unsigned m)
 }
 bool family_low(unsigned m)
 {
-    return m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
+    return m == 312 || m == 552 || m == 319 || m == 470 || m == 31 || m == 38 || m == 79 || m == 86 || m == 87 ||
            m == 50 || m == 80 || m == 82 || m == 111 || m == 113 || m == 120 || m == 125 || m == 140 ||
            m == 146 || m == 184 || m == 189 || m == 207 || m == 240;
 }
 unsigned nsf_banks[8] = {0, 0, 0, 0, 0, 0, 0, 255};
 unsigned ntdec221_outer = 0u, ntdec221_inner = 0u;
 unsigned aorom470_outer = 0u;
+unsigned quattro_outer = 0u, quattro_inner = 0u;
 bool family_outer(unsigned m)
 {
     switch (m) {
@@ -101,7 +102,7 @@ bool family_direct(unsigned m)
 }
 bool family_latch(unsigned m)
 {
-    return m == 34 || m == 39 || m == 96 || m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
+    return m == 232 || m == 34 || m == 39 || m == 96 || m == 15 || m == 77 || m == 70 || m == 89 || m == 152 || m == 180 || m == 241 ||
            m == 30 || m == 78 || m == 94 || m == 107 || m == 148 || m == 203;
 }
 bool family_new(unsigned m)
@@ -355,11 +356,17 @@ unsigned char mapped_prg(unsigned address)
                             (offset & 0x3fffu)) % prg_size];
         return rom_prg[(ux_bank * 16384u + (offset & 0x3fffu)) % prg_size];
     }
-    if (mapper == 80 || mapper == 82 || mapper == 207) {
+    if (mapper == 80 || mapper == 82 || mapper == 207 || mapper == 552) {
         unsigned bank = address < 0xa000u ? direct_prg[0] :
             (address >= 0xe000u ? prg_size / 8192u - 1u : (address >> 13) & 3u);
         return rom_prg[(bank * 8192u + (address & 0x1fffu)) % prg_size];
     }
+    if (mapper == 312)
+        return rom_prg[((address < 0xc000u ? ux_bank : 7u) * 16384u +
+                        (offset & 0x3fffu)) % prg_size];
+    if (mapper == 232)
+        return rom_prg[((quattro_outer * 4u + (address < 0xc000u ? quattro_inner : 3u)) *
+                        16384u + (offset & 0x3fffu)) % prg_size];
     if (mapper == 470)
         return rom_prg[((aorom470_outer * 8u + ax_bank) * 32768u + offset) % prg_size];
     if (family_low(mapper))
@@ -461,7 +468,7 @@ unsigned char mapped_chr(unsigned address)
     }
     if (mapper == 77)
         return address < 0x800u ? rom_chr[(cn_bank * 2048u + address) % chr_size] : 0xffu;
-    if (mapper == 80 || mapper == 82 || mapper == 207) {
+    if (mapper == 80 || mapper == 82 || mapper == 207 || mapper == 552) {
         if (address < 0x1000u)
             return rom_chr[(direct_chr[address >> 11] * 1024u +
                             (address & 0x7ffu)) % chr_size];
@@ -902,6 +909,10 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     }
     if (family_low(mapper)) {
         switch (mapper) {
+        case 312:
+            if (address != 0x6000u || value >= 8u) return -1;
+            ux_bank = value;
+            break;
         case 319:
             if (address == 0x6004u && (value & 0xe7u) == 0x40u)
                 ax_bank = (value >> 3) & 3u;
@@ -947,9 +958,14 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             ax_bank = (value >> 4) & 3u;
             cn_bank = (value & 3u) | ((value & 0x40u) >> 4);
             break;
-        case 80: case 82: case 207:
+        case 80: case 82: case 207: case 552:
             if (address == 0x7efau) {
-                if (mapper == 82) {
+                if (mapper == 552) {
+                    if (value >= 64u) return -1;
+                    direct_prg[0] = ((value & 32u) >> 5) | ((value & 16u) >> 3) |
+                        ((value & 8u) >> 1) | ((value & 4u) << 1) |
+                        ((value & 2u) << 3) | ((value & 1u) << 5);
+                } else if (mapper == 82) {
                     if (value & 3u || value >= 64u) return -1;
                     direct_prg[0] = value >> 2;
                 } else {
@@ -1034,7 +1050,15 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
     else if (mapper == 2 || mapper == 71) ux_bank = value;
     else if (mapper == 3) cn_bank = value;
     else if (family_latch(mapper)) {
-        if (mapper == 15) {
+        if (mapper == 232) {
+            if (address < 0xc000u) {
+                if (value & ~24u) return -1;
+                quattro_outer = (value >> 3) & 3u;
+            } else {
+                if (value >= 4u) return -1;
+                quattro_inner = value;
+            }
+        } else if (mapper == 15) {
             if ((address & 3u) || (value & 1u)) return -1;
             ax_bank = (value & 63u) >> 1;
         } else if (mapper == 77) { ax_bank = value & 15u; cn_bank = value >> 4; }
