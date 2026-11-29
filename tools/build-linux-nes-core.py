@@ -136,6 +136,7 @@ def extract(source, patch_path=None):
     generated = ('// AUTO-GENERATED from PINNED original OSCR NES.cpp. DO NOT EDIT.\n'
             '// Original mapper switches and MMC1 serial loop; Linux HAL and reviewed patches.\n'
             '#include "retrode3/oscr_nes_compat.h"\n'
+            '#include <stdexcept>\n'
             '#define F(x) x\n'
             'namespace OSCR { namespace Cores { namespace NES {\n'
             + prg + chr + chunks["dumpBankPRG"] + chunks["dumpBankCHR"]

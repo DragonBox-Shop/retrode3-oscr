@@ -3019,13 +3019,45 @@ class TestNesMapperBanks(unittest.TestCase):
         for mapper, p, c in ((2, 64, 0), (3, 32, 32), (7, 128, 0)):
             job = self.cmd(mapper, p, c, "no-safe-%s" % mapper)
             log = os.path.join(self.temp.name, "no-safe-writes-%s" % mapper)
+            attempts = log + ".attempts"
             events = self.run_cli(mapper, [job],
                          {"RETRODE_MOCK_NES_NO_CONFLICT_SAFE": "1",
-                          "RETRODE_MOCK_NES_WRITELOG": log})
+                          "RETRODE_MOCK_NES_WRITELOG": log,
+                          "RETRODE_MOCK_NES_WRITE_ATTEMPTS": attempts})
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertIn("bus-conflict-safe", events[-1]["message"])
             self.assertFalse(os.path.exists(job["output"]))
             self.assertFalse(os.path.exists(log))
+            self.assertFalse(os.path.exists(attempts))
+
+    def test_bus_conflict_missing_later_bank_aborts_without_fallback(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c, expected_values in (
+                (94, 128, 0, [0]), (66, 128, 32, [0, 16, 32, 48, 0])):
+            name = "late-conflict-%d" % mapper
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            attempts = output + ".attempts"
+            log = output + ".writes"
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], {
+                "RETRODE_MOCK_NES_PRG_KIB": str(p),
+                "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                "RETRODE_MOCK_NES_LATE_CONFLICT_MISS": "1",
+                "RETRODE_MOCK_NES_WRITE_ATTEMPTS": attempts,
+                "RETRODE_MOCK_NES_WRITELOG": log})
+            self.assertEqual(events[-1]["event"], "error", (mapper, events))
+            self.assertIn("bus-conflict-safe", events[-1]["message"])
+            self.assertFalse(os.path.exists(output))
+            with io.open(attempts, encoding="utf-8") as handle:
+                writes = [tuple(int(v) for v in line.split()) for line in handle]
+            self.assertEqual([v for a, v, mode in writes], expected_values)
+            self.assertTrue(all(mode == 10 and a >= (0xc000 if mapper == 94 else 0x8000)
+                                for a, v, mode in writes))
+            with io.open(log, encoding="utf-8") as handle:
+                self.assertEqual(writes, [tuple(int(v) for v in line.split()) for line in handle])
 
     def test_new_mapper_battery_layouts_rejected_before_write(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))

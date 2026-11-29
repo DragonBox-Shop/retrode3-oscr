@@ -385,6 +385,17 @@ void init()
             rom_prg[0] = 0xfe;
             rom_prg[0x6000] = 0xfe;
         }
+        // A successful initial bank followed by a missing target value:
+        // catch stale busConflict flags without depending on ROM CRC.
+        if (std::getenv("RETRODE_MOCK_NES_LATE_CONFLICT_MISS")) {
+            if (mapper == 94) {
+                for (unsigned i = prg_size - 16384u; i < prg_size; ++i)
+                    if (rom_prg[i] == 4u) rom_prg[i] = 0xfeu;
+            } else if (mapper == 66) {
+                for (unsigned i = 0; i < prg_size; ++i)
+                    if (rom_prg[i] == 1u) rom_prg[i] = 0xfeu;
+            }
+        }
         return;
     }
     char const *geometry = std::getenv("RETRODE_MOCK_NES_SIZE");
@@ -902,6 +913,10 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
                          std::uint16_t size, int mode)
 {
     init();
+    // Log attempts before any mock validation: rejected writes are still
+    // bus operations from the caller's point of view.
+    record_log("RETRODE_MOCK_NES_WRITE_ATTEMPTS", address,
+               buf && size ? *static_cast<unsigned char *>(buf) : 0u, mode);
     if (mapper == 29 || mapper == 74) {
         // Log even rejected attempts, so a failed write cannot masquerade
         // as a successful pre-write safety rejection in the regression.

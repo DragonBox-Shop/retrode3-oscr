@@ -276,3 +276,40 @@ specific need and measurement; especially Namco's upstream
 write_ram_byte has a distinct post-M2 hold. No kernel changes in
 this stage, no expansion of battery support, native tests pending.
 Next: discrete conflict-safe reads/writes and address masks.
+
+## Stage 7: discrete bus-conflict searches
+
+NESdev documents equal ROM/CPU data as a safe way to avoid contention
+(https://www.nesdev.org/wiki/Bus_conflict). The HAL's fixed-window
+preflight for 2/30 and 3, current-bank searches for 7/11/66/71 and
+data latches, address masks for 15/232/104/122/331/396, and exact
+address/current-byte handling for address-only boards preserve this
+principle. Cache invalidation after emitted bank changes is retained.
+
+Actual bug in the pinned upstream search loops: busConflict was set
+once outside the bank loop and cleared on a match, so after the first
+success a later missing value could silently skip selection and dump
+the previous bank. The 2/30 fixed-bank preflight mitigated this for
+normal stable ROMs, but 94 and the shared CHR cases had no equivalent
+complete preflight across current PRG mappings. Three deterministic
+patches reset the flag per bank, reject any miss without a fallback
+write, and bound the 2/30 scan to the actual 16 KiB fixed window
+($C000-$FFFF, not 32 KiB). Upstream bank loops and ordering unchanged.
+
+Mock now optionally logs every attempted write before validation,
+including rejected writes. Late-miss fixtures for 94 (missing value
+4 in fixed bank) and 66 (missing CHR value 1 after successful PRG
+and first CHR bank) require an error, no final ROM, and only the
+preceding valid write attempts. Existing first-miss tests assert no
+attempts as well as no successful writes. The 38 pinned patch
+anchors were checked sequentially against extracted source;
+native generator/build/CLI tests have not run here.
+
+No new write permissions, no kernel timing change, no relaxation
+of battery guards. Combined address+data latch boards 62/228/519
+require their exact address and data, unlike address-only latches.
+Their independent board-level contention behavior is not established
+by the mock, and public board documentation was not retrieved in this
+pass. Keep this as an open electrical validation item; do not
+relocate writes or arbitrarily substitute matching data. Next:
+pulse/reset mapper sequencing and remaining shared bus transitions.
