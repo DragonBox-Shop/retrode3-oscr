@@ -859,6 +859,9 @@ extern "C" int nes_read(std::uint16_t address, void *buf,
     init();
     if (!buf) return -1;
     record_log("RETRODE_MOCK_NES_READLOG", address, size, mode);
+    const char *failed_mode = std::getenv("RETRODE_MOCK_NES_FAIL_READ_MODE");
+    if (failed_mode && std::atoi(failed_mode) == mode)
+        return -1;
     if (mode == NES_MODE_PRG_PULSE || mode == NES_MODE_CHR_PULSE) {
         const bool chr = mode == NES_MODE_CHR_PULSE;
         if (size != 512u || !family_pulse(mapper) ||

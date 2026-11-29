@@ -993,6 +993,42 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertFalse(os.path.exists(log))
 
+    def test_special_nes_modes_fail_without_fallback(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c, mode in ((45, 512, 512, 12),
+                                  (57, 128, 128, 17),
+                                  (57, 128, 128, 18),
+                                  (59, 128, 64, 19)):
+            name = "special-fail-%d-%d" % (mapper, mode)
+            selection = self.v3_override(p, c)
+            selection["parameters"]["mapper"] = mapper
+            output = os.path.join(self.temp.name, name + ".nes")
+            reads = output + ".reads"
+            attempts = output + ".attempts"
+            env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                   "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_READLOG": reads,
+                   "RETRODE_MOCK_NES_WRITE_ATTEMPTS": attempts}
+            if mode == 19:
+                env["RETRODE_MOCK_NES_WRITE_FAIL"] = "1"
+            else:
+                env["RETRODE_MOCK_NES_FAIL_READ_MODE"] = str(mode)
+            job = {"command": "read_rom", "core": "nes", "request_id": name,
+                   "output": output, "selection": selection}
+            events = self.run_cli(mapper, [job], env)
+            self.assertEqual(events[-1]["event"], "error", (name, events))
+            self.assertFalse(os.path.exists(output))
+            if mode == 19:
+                with io.open(attempts, encoding="utf-8") as handle:
+                    writes = [tuple(int(v) for v in line.split()) for line in handle]
+                self.assertEqual(len(writes), 1)
+                self.assertEqual(writes[0][2], 19)
+            else:
+                with io.open(reads, encoding="utf-8") as handle:
+                    trace = [tuple(int(v) for v in line.split()) for line in handle]
+                self.assertEqual(trace[-1][2], mode)
+                self.assertEqual(sum(r[2] == mode for r in trace), 1)
+
     def test_cyclic_mmc3_and_fixed_prg_chr_latches(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
         for mapper, p, c in ((45, 256, 0), (45, 512, 512), (45, 1024, 1024),

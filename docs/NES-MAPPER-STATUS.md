@@ -1,5 +1,11 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Timing-/Bus-Audit: Pulse/Reset (2026-11-29)
+
+- Kernel develop db49aec: ROMSEL vor M2 am Ende erfolgreicher Puls-Writes deaktivieren; PPU-Strobes vor Adressaenderung beim Cleanup freigeben; GPIO-Guards erweitert.
+- Pulse/Reset-Quellcode abgeglichen; bestehende Resetlogik und Dauer unveraendert. Fehlerregression fuer Modi 12/17/18/19 ohne Fallback ergaenzt.
+- Native Builds/Tests und Messung am Cartridge offen; CE-Gating zwischen Systemaufrufen naechster Auditpunkt. Master unveraendert.
+
 ## Timing-/Bus-Audit: Buskonflikte (2026-11-29)
 
 - Drei reproduzierbare Upstream-Patches: busConflict je Bank neu setzen, fehlenden passenden ROM-Wert als Fehler behandeln, 2/30-Fixed-Bank-Suche auf $C000-$FFFF begrenzen. Keine ungesicherten Fallback-Writes.

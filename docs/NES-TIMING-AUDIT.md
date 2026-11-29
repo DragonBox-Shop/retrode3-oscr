@@ -313,3 +313,42 @@ by the mock, and public board documentation was not retrieved in this
 pass. Keep this as an open electrical validation item; do not
 relocate writes or arbitrarily substitute matching data. Next:
 pulse/reset mapper sequencing and remaining shared bus transitions.
+
+## Stage 8: pulse and reset primitives
+
+Compared pinned write_prg_pulsem2, read_prg_pulsem2, read_chr_pulsem2,
+dumpCHR_M2 and write_reg_m59 with the Linux dispatch. Existing HAL
+uses modes 17/18 for explicit trains, 12 for mapper 45 CHR single
+pulses, 19 for mapper 59 address-only writes. Preserve the existing
+per-block bank re-selection and ordinary reads for 237/314. No new
+bank algorithms or register permissions.
+
+Kernel develop [db49aec](https://github.com/DragonBox-Shop/retrode3-kernel/commit/db49aec620c488f12eb594416ee4e69b7c610e13):
+successful train writes now release ROMSEL before lowering M2 at
+the end of the second eight-cycle train, as upstream does. Failed
+trains lower M2 first. Idle cleanup releases PPU strobes before
+changing address, checks descriptors and leaves the cache dirty
+on failure. See kernel NES_CHR_TIMING_AUDIT.md for edge inventory.
+
+Logical rising-edge counts, excluding slot select and entry/exit
+idle establishment: PRG train read 10, CHR train read 11, CHR_M2
+one, train write 21, address-only write zero. These are counts of
+requested transitions from source, not a measured electrical trace.
+
+Reset mapper 60: generated explicit resets maintain PRG/CHR cyclic
+alignment, whole catalog CRC required; existing tests exercise
+four initial states and unavailable/stuck reset. Mapper 233:
+signature guards before chip reads, bounded reset count, existing
+tests cover both starting chips and bad signature. The 100 ms
+M2-low ioctl and 1-2 ms recovery remain empirical pending hardware.
+No reset duration or mapper approval change. Existing card-detect
+epoch check applies to reset; normal transfer hotplug and CE
+gating need separate physical review.
+
+Added mock error injection for explicit read modes and regression
+that failed 12/17/18 reads and a failed mode-19 write terminate
+without ordinary fallback or published output. Native tests have
+not run here. The kernel's CE select/deselect may gate M2 or other
+signals at the adapter: logic analyzer and plugin schematic still
+required. Next: shared-bus selection/idle and inter-syscall timing,
+then build and regression execution. Master remains unchanged.
