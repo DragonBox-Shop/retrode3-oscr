@@ -14,6 +14,7 @@ unsigned reset_bank = 0, reset_calls = 0;
 unsigned wx_prg = 0, wx_chr = 0, wx_mask = 0xfe, wx_compare = 0x06;
 unsigned mmc_mode = 0, mmc_prg_bank = 0, mmc_chr_bank = 0;
 unsigned family_chr[8] = {};
+bool mmc2_fe = true;
 bool wx165_fe = true, wx165_wram_disabled = false;
 bool fs303_overlay = true, fs303_wram_disabled = false;
 bool family_pulse(unsigned m)
@@ -190,6 +191,7 @@ void init()
     initialized = true;
     const char *m = std::getenv("RETRODE_MOCK_NES_MAPPER");
     if (m) mapper = static_cast<unsigned>(std::atoi(m));
+    mmc2_fe = !std::getenv("RETRODE_MOCK_NES_MMC2_INITIAL_FD");
     if (mapper == 196) {
         const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
         if (sub) mmc196_submapper = static_cast<unsigned>(std::atoi(sub));
@@ -790,8 +792,19 @@ unsigned char mapped_chr(unsigned address)
         }
         return rom_chr[(direct_chr[0] * 1024u + (address & 0x3ffu)) % chr_size];
     }
-    if (mapper == 9 || mapper == 10)
-        return rom_chr[(family_chr[0] * 4096u + (address & 0xfffu)) % chr_size];
+    if (mapper == 9 || mapper == 10) {
+        // The dump reads the lower pattern table. MMC2 recognizes
+        // exactly FD8/FE8, MMC4 the entire eight-byte trigger ranges.
+        // Sample using the previous latch, then switch for the next byte.
+        const unsigned bank = family_chr[mmc2_fe ? 1u : 0u];
+        if (mapper == 9 ? address == 0x0fd8u :
+                          (address & 0x1ff8u) == 0x0fd8u)
+            mmc2_fe = false;
+        if (mapper == 9 ? address == 0x0fe8u :
+                          (address & 0x1ff8u) == 0x0fe8u)
+            mmc2_fe = true;
+        return rom_chr[(bank * 4096u + (address & 0xfffu)) % chr_size];
+    }
     if (mapper == 69)
         return rom_chr[(family_chr[0] * 1024u + (address & 0x3ffu)) % chr_size];
     if (mapper == 76)

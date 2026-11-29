@@ -1,5 +1,12 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Timing-/Bus-Audit: Read-Latches (2026-11-29)
+
+- MMC2/4: Original-CHR-Sequenz setzt FD/FE auf dieselbe Bank; HAL unveraendert. Mock simuliert nun beide Register und die unterschiedlichen PPU-Trigger; Regression fuer beide Initialzustände, Bankfolge, Lese- und Schreibtrace.
+- Mapper 165 und 175: bestehende Latch-/Vektor-Patches abgeglichen.
+- PRG-PB7-/RD-Zusatzpuls im Kernel fast/legacy bestaetigt; tatsächliche Plugin-/Pegelwandlerwirkung offen. Noch keine Aenderung am PRG-Timing ohne Hardwarebeleg.
+- Native Tests und Hardwaremessungen offen; siehe [Audit](NES-TIMING-AUDIT.md).
+
 ## Timing-/Bus-Audit: CPU-Write-Dispatch (2026-11-29)
 
 - Alle 195 gepinnten PRG-Cases gegen HAL-Inventar abgeglichen: 193 implementiert (inkl. 5 interner SMD133-Aliase), 29/74 blockiert.

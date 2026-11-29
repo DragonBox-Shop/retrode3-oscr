@@ -123,3 +123,38 @@ Aliases 995-999 must only be selected internally for approved 268 submappers.
 Next: individual register/data and trace audit for each family;
 compile the isolated kernel module, validate safe waveforms and
 CRC regressions. Source inventory is complete; electrical audit is not.
+
+## Stage 3: read-side effects and MMC2/MMC4
+
+- The pinned AVR read_prg_byte (both variants) samples CPU data with M2
+  high and ROMSEL selected, without asserting PPU /RD. Kernel normal
+  PRG mode 10 (fast and legacy) calls PINK_PRG -> read_half(bus,1),
+  which asserts raw shared PB7 /RD, waits 1 us, samples PA8..15, releases
+  /RD. The fast address implementation does not remove this extra pulse.
+  Dedicated PRG pulse mode 17 already samples the CPU lane directly.
+- MMC2 mapper 9: lower latch changes at PPU $0FD8/$0FE8; MMC4 mapper 10
+  changes throughout $0FD8-$0FDF/$0FE8-$0FEF. Upper latch has its own
+  $1FD8/$1FE8 ranges. See https://www.nesdev.org/wiki/MMC4 and
+  https://forums.nesdev.org/viewtopic.php?p=305972.
+- Upstream CHR cases 9/10 program B000 (FD) and C000 (FE) to the same
+  page before streaming $0000-$0FFF; a latch transition within the
+  page therefore cannot change the selected ROM bank. HAL preserves
+  both writes and the 512-byte block order. The old mock ignored the
+  FE register entirely. Model the lower latch transitions and both
+  possible initial states; assert full payload, exact write order,
+  ordinary CHR block sequence and absence of explicit pulse modes.
+  This models the window actually used by the dump, not a full emulator.
+- Mapper 165: existing HAL patch sets both upper CHR selectors (R2/R4)
+  to the same ROM page, and the existing mock models upper latch changes.
+  Mapper 175: explicit single $FFFC vector read bypasses the conflict
+  scan cache. No new generated algorithm patch justified by this review.
+- Shared PB7 /RD on CPU reads remains a confirmed source-level
+  discrepancy, not a confirmed cartridge-side waveform: board schematic
+  is a binary PDF in retrode3-hardware, plugin netlist is absent there.
+  Do not assume the shared signal is independent of CPU data-buffer
+  direction or enable. Compare a CPU read with and without PB7 pulses
+  only under controlled hardware conditions; verify voltage/level
+  shifter direction and full PRG CRC, then scope cartridge PPU /RD.
+- No production HAL or kernel timing changed in this stage. Native
+  tests have not run here. Hardware validation and the rest of the
+  family audit remain pending.

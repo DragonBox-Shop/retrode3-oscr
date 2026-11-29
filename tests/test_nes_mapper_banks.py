@@ -578,6 +578,42 @@ class TestNesMapperBanks(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "error", (mapper, events))
             self.assertFalse(os.path.exists(log))
 
+    def test_mmc2_mmc4_both_latches_and_ordered_chr_blocks(self):
+        shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
+        for mapper, p, c in ((9, 128, 128), (10, 128, 128), (10, 256, 128)):
+            for initial_fd in (False, True):
+                name = "mmc-latch-%d-%d-%d" % (mapper, p, initial_fd)
+                selection = self.v3_override(p, c)
+                selection["parameters"]["mapper"] = mapper
+                output = os.path.join(self.temp.name, name + ".nes")
+                log = os.path.join(self.temp.name, name + ".writes")
+                readlog = os.path.join(self.temp.name, name + ".reads")
+                env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
+                       "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                       "RETRODE_MOCK_NES_WRITELOG": log,
+                       "RETRODE_MOCK_NES_READLOG": readlog}
+                if initial_fd:
+                    env["RETRODE_MOCK_NES_MMC2_INITIAL_FD"] = "1"
+                job = {"command": "read_rom", "core": "nes", "request_id": name,
+                       "output": output, "selection": selection}
+                events = self.run_cli(mapper, [job], env)
+                self.assertEqual(events[-1]["event"], "result", (name, events))
+                with io.open(output, "rb") as handle:
+                    self.assertEqual(handle.read()[16:], fixture_rom(mapper, p, c)[16:])
+                with io.open(log, encoding="utf-8") as handle:
+                    writes = [tuple(int(v) for v in line.split()) for line in handle]
+                self.assertEqual(writes, [(0xa000, i, 10)
+                    for i in range(p // (8 if mapper == 9 else 16))] +
+                    [(addr, i, 10) for i in range(c // 4)
+                     for addr in (0xb000, 0xc000)])
+                with io.open(readlog, encoding="utf-8") as handle:
+                    reads = [tuple(int(v) for v in line.split()) for line in handle]
+                self.assertEqual([r for r in reads if r[2] == 11],
+                    [(a, 512, 11) for i in range(c // 4)
+                     for a in range(0, 0x1000, 512)])
+                self.assertFalse(any(mode in (12, 17, 18, 19)
+                                     for addr, size, mode in reads))
+
     def test_expansion_and_submapper_profiles(self):
         shutil.copyfile(PRODUCTION_MODULE, os.path.join(self.available, "nes.so"))
         for mapper, sub, p, c in ((21, 1, 256, 128), (25, 1, 128, 128),
