@@ -2,7 +2,7 @@ name: Native NES Sanni OSCR migration
 
 on:
   push:
-    branches: [master]
+    branches: [master, develop]
     tags: ['apt-*']
     paths:
       - 'src/retrode3/oscr_nes_*.cpp'
