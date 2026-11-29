@@ -1,5 +1,11 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Timing-/Bus-Audit: develop und MMC1 (2026-11-29)
+
+- Auf ausdruecklichen Wunsch Kernel develop per Fast-Forward auf 9823bea aktualisiert; alle drei Timing-Commits enthalten. Weitere Aenderungen fuer diese Testrunde direkt auf develop, master unveraendert. Keine Hardwarefreigabe.
+- MMC1: exakte LSB-first-Registersequenzen fuer die gesamte bestehende Geometriematrix in Regressionstests abgesichert. Kein Wechsel auf NES_REG, keine Freigabe batteriegepufferter MMC1-Module ohne Messung.
+- [Audit-Matrix](NES-TIMING-AUDIT.md) aktualisiert; Build, native Tests und Messungen weiterhin offen.
+
 ## Timing-/Bus-Audit: MMC3-Register (2026-11-29)
 
 - 13 weitere physische MMC3-/Outer-Registeradressen im Kernel-Experiment `9823bea` fuer kurzen M2-Pfad qualifiziert. Keine neuen Schreibrechte; andere Mapper an denselben Adressen brauchen ebenfalls Regressionstests.

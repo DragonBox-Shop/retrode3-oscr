@@ -203,3 +203,38 @@ and electrical proof pending; no claim that every board is qualified.
 Next review: common CPU writes outside the timing allowlist, notably
 MMC1 serial timing and direct VRC/Namco registers; keep special
 register strobes separate and do not relax battery restrictions.
+
+## Stage 5: develop integration and MMC1 serial review
+
+User requested normal develop package testing instead of a separate
+feature branch. Kernel develop was fast-forwarded from 3c6237d to
+9823bea, bringing in cfc284e, e5df5ab and 9823bea unchanged. The
+previous branch-isolation notes are historical. Master remains
+unchanged; no build or hardware qualification is implied.
+
+MMC1 (1, 155) and NES-EVENT (105) use five LSB-first serial writes.
+The current HAL maps all of them to ordinary NES_PRG mode 10,
+including upstream write_reg_byte at E000. The generator's existing
+512 KiB patch selects the outer 256 KiB bank once per bank, and
+its CHR patch explicitly restores 8 KiB mode; retain those
+hardware-tested logical sequences. Strengthen the existing MMC1
+geometry matrix to assert every actual address, serial bit and mode,
+including 512 KiB upper selection and CHR mode initialization.
+
+Physical dispatch is mixed: 8000 uses short M2 on qualified X1600,
+A000/E000 use legacy GPIO. The latter is not equivalent to upstream's
+special SRAM-safe E000 strobe: AVR PORTF changes M2 and ROMSEL in
+the same register write, whereas X1600 uses PC26 and PA31 on separate
+banks. Existing NES_REG mode is restricted to 67/75, not an approved
+MMC1 save-safe operation. Do not silently substitute it, expand the
+battery allowlist or claim the requested ~33 ns skew. Preserve the
+current tested ROM-only protocol pending waveform and CRC regression.
+Measure M2/ROMSEL skew, setup/hold and dummy read cycle across serial
+writes, and test SRAM preservation on backed-up expendable hardware
+before any battery support expansion.
+
+Namco 19/532 uses upstream write_ram_byte at E000/E800 for mapper
+registers, not an actual save write. Its ordinary CPU mode is a
+logical match but electrical timing is unverified. Keep its nonbattery
+restriction; review 210 separately. Next: VRC and Namco direct ports,
+then discrete bus-conflict scans. Native test execution pending.

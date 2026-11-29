@@ -2879,10 +2879,26 @@ class TestNesMapperBanks(unittest.TestCase):
             with io.open(log, "r", encoding="utf-8") as handle:
                 writes = [tuple(int(x) for x in line.split())
                           for line in handle if line.strip()]
-            expected = (1 if p == 32 else (p // 16) * (
-                16 if p == 512 else 11)) + (c // 8) * 11
-            self.assertEqual(len(writes), expected)
-            self.assertFalse(any(addr < 0x8000 for addr, _, _ in writes))
+            # Check every serial bit and register, not just write count.
+            # The pinned generator patches select a single outer 256 KiB
+            # bank per PRG bank, and explicitly restore 8 KiB CHR mode.
+            def serial(addr, value):
+                return [(addr, (value >> bit) & 1, 10) for bit in range(5)]
+            expected = []
+            if p == 32:
+                expected.append((0x8000, 0x80, 10))
+            else:
+                for bank in range(p // 16):
+                    expected.append((0x8000, 0x80, 10))
+                    expected.extend(serial(0x8000, 0x0c))
+                    if p == 512:
+                        expected.extend(serial(0xa000, 0x10 if bank >= 16 else 0))
+                    expected.extend(serial(0xe000, bank))
+            for bank in range(0, c // 4, 2):
+                expected.append((0x8000, 0x80, 10))
+                expected.extend(serial(0x8000, 0x0c))
+                expected.extend(serial(0xa000, bank))
+            self.assertEqual(writes, expected, name)
 
     def test_mmc1_chr_rom_is_available_without_lab_ack(self):
         job = self.cmd(1, 32, 32, "mmc1-normal")
