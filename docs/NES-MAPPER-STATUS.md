@@ -4,7 +4,7 @@
 
 - Drei reproduzierbare Upstream-Patches: busConflict je Bank neu setzen, fehlenden passenden ROM-Wert als Fehler behandeln, 2/30-Fixed-Bank-Suche auf $C000-$FFFF begrenzen. Keine ungesicherten Fallback-Writes.
 - Mock erfasst auch abgewiesene Schreibversuche; Regression fuer spaeten Suchfehler bei 94/66 und erste Suchfehler erweitert.
-- 38 Patchanker sequenziell statisch gegen gepinnten Quellcode geprueft. Native Tests und Hardwaremessungen offen; kein Kernel-Change.
+- 39 Patchanker sequenziell statisch gegen gepinnten Quellcode geprueft. Native Tests und Hardwaremessungen offen; kein Kernel-Change.
 
 ## Timing-/Bus-Audit: VRC/Namco (2026-11-29)
 

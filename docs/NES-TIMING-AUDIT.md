@@ -301,7 +301,7 @@ including rejected writes. Late-miss fixtures for 94 (missing value
 4 in fixed bank) and 66 (missing CHR value 1 after successful PRG
 and first CHR bank) require an error, no final ROM, and only the
 preceding valid write attempts. Existing first-miss tests assert no
-attempts as well as no successful writes. The 38 pinned patch
+attempts as well as no successful writes. The 39 pinned patch
 anchors were checked sequentially against extracted source;
 native generator/build/CLI tests have not run here.
 
