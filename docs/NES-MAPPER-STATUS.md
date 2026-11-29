@@ -1,5 +1,11 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Timing-/Bus-Audit begonnen (2026-11-29)
+
+- [Gemeinsame Primitive: Audit-Matrix](NES-TIMING-AUDIT.md).
+- Kernel-Experiment `feature/nes-chr-timing-audit` (`cfc284e`): normale CHR-Reads ohne zusaetzlichen M2-Puls, konsistente /RD-/WR-Pegel, expliziter CHR_M2-Modus ohne Legacy-Fallback. Build und Hardwaretests offen.
+- Kernel develop/master bleiben unveraendert. Familienaudit und elektrische Messungen stehen aus.
+
 ## Letzte zwei Mapper: Hardwaregrenzen und Sperrregression (2026-11-28)
 
 - 29 (RET-CUFROM): NES-Stecker Pin 16 ist EXP0. Im originalen
