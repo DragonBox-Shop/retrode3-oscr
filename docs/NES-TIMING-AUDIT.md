@@ -55,3 +55,71 @@ timing still require review; nominal delays are not measured pulses.
 Next: family-specific matrix generated from exact profile list and
 upstream cases, HAL trace comparisons, native CI, then representative
 hardware tests. No kernel develop/master update from this audit.
+
+## Stage 2: complete mapper inventory and CPU-write dispatch
+
+The inventory was checked mechanically against the pinned upstream top-level
+PRG switch (195 distinct cases): 176 FamilyProfile rows, 12 base/public
+cases (0, 1, 2, 3, 4, 7, 11, 13, 66, 71, 206, 268) and five private
+SMD133 upstream aliases (995-999) cover exactly 193 cases; no extra case
+and no missing case except 29 and 74. These are counts of code cases, not
+electrically qualified hardware or 193 distinct public mapper IDs.
+The categories below are a coverage inventory, not individual trace approval.
+
+| HAL family | Public mapper IDs | Dispatch audit focus |
+|---|---|---|
+| AddressLatch | 58, 61, 63, 174, 200, 201, 202, 212, 213, 214, 221, 225, 227, 229, 235, 236, 242, 255, 261, 286, 288, 290, 380 | Variable CPU addresses, usually legacy; confirm no data conflict/alias. |
+| Bandai | 16, 153, 157, 159 | Direct/low register addresses generally legacy; EEPROM and WRAM protection review. |
+| CombinedLatch | 62, 228, 519 | Variable address and data, usually legacy; exact board constraints. |
+| CyclicMmc3 | 45 | Dedicated CHR_M2 mode 12 plus cyclic register sequences. |
+| Direct | 18, 21, 22, 23, 24, 25, 26, 27, 32, 33, 35, 40, 42, 48, 55, 56, 65, 67, 68, 73, 75, 85, 90, 97, 104, 112, 117, 122, 142, 168, 175, 177, 185, 189, 209, 210, 211, 252, 253, 272, 331, 396, 399 | Legacy or tight CPU writes depending on exact address; 67/75 use explicit mode 14; 252/253 require CRC and 253 PPU overlay write. |
+| Expansion | 28 | $5000 may be tight, upper registers depend on address. |
+| Fme7 | 69 | $8000 tight, $A000 legacy; RAM selector suppression. |
+| Latch | 15, 30, 34, 39, 70, 72, 77, 78, 89, 92, 93, 94, 96, 107, 144, 148, 152, 180, 203, 232, 241 | Conflict-safe register selection; dynamic address often legacy. |
+| LowLatch | 31, 36, 38, 41, 43, 46, 50, 79, 80, 82, 86, 87, 91, 111, 113, 114, 120, 125, 140, 146, 162, 163, 178, 182, 184, 207, 240, 246, 312, 319, 446, 470, 552 | Expansion/WRAM overlay windows and upper banks: mostly legacy except exact tight allowlist. |
+| Mmc1 | 105, 155 | Serial mode 10 for ROM-only profiles; not electrically SRAM-safe. |
+| Mmc2 | 9, 10 | CPU registers and CHR latches; inspect extra /RD pulses in PRG reads. |
+| Mmc3 | 64, 76, 88, 95, 118, 119, 154, 158, 165, 195, 224, 245 | Mostly $8000/$8001/$A001 tight; 195 overlay PPU write; 224 expansion window, 165 latch. |
+| Mmc5 | 5 | Reviewed $5100/$5101/$5114/$5115/$5127/$5130 tight; no RAM protect writes. |
+| Namco | 19, 532 | ROM-only $E000/$E800 legacy; upstream separate RAM-safe primitive. |
+| OuterMmc3 | 12, 37, 44, 47, 49, 52, 115, 116, 126, 134, 176, 196, 248, 315, 351, 366, 422, 534 | Inner MMC3 tight; outer register address-dependent; $6800/other windows legacy. |
+| PulseM2 | 57, 59, 226, 237, 289, 314, 332 | Dedicated modes 17/18/19 plus ordinary reads where required; source compared, capture pending. |
+| Reset | 60, 233 | Mode 60/233 reset ioctl plus 233 conflict-safe CPU writes; reset duration and slot gating pending. |
+
+Base cases: 0/13 are ROM-only without mapper writes; 1 MMC1 serial;
+2/3/7/11/66/71 discrete latch; 4/206 MMC3-style; 268 SMD133.
+Aliases 995-999 must only be selected internally for approved 268 submappers.
+
+### Findings and isolated fixes
+
+- SMD133 submapper 2: HAL routes physical outer register writes to
+  $7000-$7003 (the existing mock checks this). Kernel develop tight
+  allowlist has $5000-$5003 and $6000-$6003, but no $7000-$7003.
+  These four writes silently use the legacy sleeping GPIO path.
+  Add the existing $7000-$7003 addresses to the qualified path, keep
+  ROMSEL inactive, retain the runtime A/B switch; no new write permission.
+- Legacy NES writes checked copy_from_user after the strobe. Reject
+  failed copies before dispatch for all legacy NES modes; explicit
+  pulse/register modes already copy before writing. Tight qualification
+  now checks the WE descriptor array and excludes FRAM mode.
+- Both fixes in [kernel e5df5ab](https://github.com/DragonBox-Shop/retrode3-kernel/commit/e5df5ab636c7b4d0525786fadb3e0bcf87793a83)
+  on feature/nes-chr-timing-audit. The previous CHR fix is its parent.
+  No native kernel build or hardware test yet.
+- MMC1 E000 ordinary mode 10 remains intentionally distinct from the
+  short SRAM-safe upstream strobe; battery-backed MMC1 remains blocked.
+  Other legacy address-dependent writes (e.g. VRC/Namco and outer MMC3
+  $6800) need family-specific timing review, not blanket fast-path
+  expansion. Some boards may require different setup/hold semantics.
+- Pulse source review: 57/226/289/332 reselect per 512-byte block;
+  237/314 use pulse writes followed by ordinary PRG reads; 59 uses a
+  separate address-only strobe. Keep these distinctions. Compare the
+  physical waveform (including slot enable and cleanup) before release.
+- Remaining high-priority review: ordinary PRG read toggles shared
+  PPU /RD; confirm cartridge-side effect with the hardware schematic
+  and capture. Check read-latch boards, bus-conflict scans and
+  write/reset transitions between syscalls; do not assume that slot
+  deselection leaves M2 at the SoC pin's programmed level.
+
+Next: individual register/data and trace audit for each family;
+compile the isolated kernel module, validate safe waveforms and
+CRC regressions. Source inventory is complete; electrical audit is not.

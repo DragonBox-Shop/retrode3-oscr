@@ -1,5 +1,11 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Timing-/Bus-Audit: CPU-Write-Dispatch (2026-11-29)
+
+- Alle 195 gepinnten PRG-Cases gegen HAL-Inventar abgeglichen: 193 implementiert (inkl. 5 interner SMD133-Aliase), 29/74 blockiert.
+- Kernel `feature/nes-chr-timing-audit` (`e5df5ab`): SMD133 Submapper 2 $7000-$7003 in kurzen M2-Pfad aufgenommen; fehlerhafte User-Copies vor NES-Writes abgewiesen. Keine neuen Schreibrechte, keine Hardwarefreigabe.
+- [Audit-Matrix](NES-TIMING-AUDIT.md) enthaelt nun alle Mapperfamilien und verbleibende Timing-Gates. Native Build-/Hardwaretests und Einzelfamilien-Traces offen; Kernel develop/master unveraendert.
+
 ## Timing-/Bus-Audit begonnen (2026-11-29)
 
 - [Gemeinsame Primitive: Audit-Matrix](NES-TIMING-AUDIT.md).
