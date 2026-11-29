@@ -1,5 +1,11 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Timing-/Bus-Audit: VRC/Namco (2026-11-29)
+
+- VRC4b/d (25.1/25.2): kanonische physische Register aus Submapper statt kombinierter Adressaliase. Keine neue Geometrie.
+- Namco 175/340 (210): ueberfluessigen N163-CHR-RAM-Init entfernt; Namco 163 (19/532) behaelt die notwendige Sequenz. Phasen- und Geometriegrenzen geschaerft.
+- Exakte Regressionstraces fuer 21/25/85/210/19/532 ergaenzt. Native Tests und Hardwaremessungen offen; kein Kernel-Change in diesem Schritt.
+
 ## Timing-/Bus-Audit: develop und MMC1 (2026-11-29)
 
 - Auf ausdruecklichen Wunsch Kernel develop per Fast-Forward auf 9823bea aktualisiert; alle drei Timing-Commits enthalten. Weitere Aenderungen fuer diese Testrunde direkt auf develop, master unveraendert. Keine Hardwarefreigabe.

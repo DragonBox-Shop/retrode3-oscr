@@ -1633,6 +1633,32 @@ void generated_write(unsigned address, unsigned data, bool serial)
                     } else if (c.chr_phase && (address != 0x8000u || data != 15u))
                         unsupported();
                 }
+                if (c.mapper == 25u) {
+                    // The pinned AVR uses combined aliases B00A/9005
+                    // for both VRC4 wirings. NES2 already identifies the
+                    // actual PCB; emit only its canonical physical port.
+                    if (c.submapper != 1u && c.submapper != 2u) unsupported();
+                    if (address == 0x9005u) {
+                        if (c.chr_phase) unsupported();
+                        address = c.submapper == 1u ? 0x9001u : 0x9004u;
+                    } else if (address == 0xb000u || address == 0xb00au) {
+                        if (!c.chr_phase) unsupported();
+                        if (address == 0xb00au)
+                            address = c.submapper == 1u ? 0xb002u : 0xb008u;
+                    } else if (c.chr_phase || data >= c.prg_kib / 8u)
+                        unsupported();
+                }
+                if (c.mapper == 210u) {
+                    // N175/N340 have ROM-only CHR selectors, unlike N163.
+                    // E800 bits 6/7 do not disable CHR-RAM on these ASICs;
+                    // suppress that upstream initialization (it would
+                    // also change PRG bank 1). Never touch C000 RAM enable.
+                    if (c.chr_phase) {
+                        if (address == 0xe800u && data == 0xc0u) return;
+                        if (address != 0x8000u || data >= c.chr_kib) unsupported();
+                    } else if ((address != 0xe000u && address != 0xe800u) ||
+                               data >= c.prg_kib / 8u) unsupported();
+                }
                 if (c.mapper == 73u && c.chr_phase) unsupported();
                 if (c.mapper == 56u) {
                     // KS202 select=1 targets CPU $8000-$9FFF; F000 also
@@ -1706,8 +1732,8 @@ void generated_write(unsigned address, unsigned data, bool serial)
             case RegisterFamily::Namco:
                 // Only CHR-ROM selectors here. The distinct upstream
                 // write_ram_byte helper is routed separately below.
-                if (address < 0x8000u || address > 0xb800u ||
-                    (address & 0x7ffu)) unsupported();
+                if (!c.chr_phase || address < 0x8000u || address > 0xb800u ||
+                    (address & 0x7ffu) || data >= c.chr_kib) unsupported();
                 break;
             case RegisterFamily::Expansion:
                 // Action 53: only the documented register-select and
@@ -1870,8 +1896,8 @@ void generated_namco_register(unsigned address, unsigned data)
 {
     GeneratedContext &c = context();
     if ((c.mapper != 19u && c.mapper != 532u) ||
-        !((address == 0xe000u && data < 32u) ||
-          (address == 0xe800u && data == 0xc0u))) unsupported();
+        !((!c.chr_phase && address == 0xe000u && data < c.prg_kib / 8u) ||
+          (c.chr_phase && address == 0xe800u && data == 0xc0u))) unsupported();
     prg_register(static_cast<uint16_t>(address), static_cast<uint8_t>(data));
     c.cache_valid = false;
 }

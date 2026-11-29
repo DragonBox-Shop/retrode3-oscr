@@ -630,6 +630,7 @@ class TestNesMapperBanks(unittest.TestCase):
             log = os.path.join(self.temp.name, name + ".writes")
             env = {"RETRODE_MOCK_NES_PRG_KIB": str(p),
                    "RETRODE_MOCK_NES_CHR_KIB": str(c),
+                   "RETRODE_MOCK_NES_SUBMAPPER": str(sub),
                    "RETRODE_MOCK_NES_WRITELOG": log}
             events = self.run_cli(mapper, [{"command": "probe", "core": "nes",
                                            "request_id": name + "-probe"}], env)
@@ -657,6 +658,25 @@ class TestNesMapperBanks(unittest.TestCase):
             elif mapper in (30, 94):
                 self.assertTrue(all(addr >= 0xc000 and mode == 10
                                     for addr, value, mode in writes))
+            elif mapper == 25:
+                expected = [(0x9001 if sub == 1 else 0x9004, 0, 10)]
+                expected += [(0x8000, i, 10) for i in range(p // 8)]
+                expected += [(addr, value, 10) for i in range(c)
+                             for addr, value in ((0xb000, i & 15),
+                                 (0xb002 if sub == 1 else 0xb008, i >> 4))]
+                self.assertEqual(writes, expected)
+            elif mapper == 21:
+                self.assertEqual(writes, [(0xa000, i, 10) for i in range(p // 8)] +
+                    [(addr, value, 10) for i in range(c)
+                     for addr, value in ((0xb000, i & 15), (0xb002, i >> 4))])
+            elif mapper == 85:
+                ports = (0xa000, 0xa008, 0xb000, 0xb008,
+                         0xc000, 0xc008, 0xd000, 0xd008)
+                self.assertEqual(writes, [(0x8000, i, 10) for i in range(p // 8)] +
+                    [(ports[i % 8], i, 10) for i in range(c)])
+            elif mapper == 210:
+                self.assertEqual(writes, [(0xe000 if i % 2 == 0 else 0xe800, i, 10)
+                    for i in range(p // 8)] + [(0x8000, i, 10) for i in range(c)])
             else:
                 self.assertTrue(all(addr >= 0x8000 and mode == 10
                                     for addr, value, mode in writes))
@@ -723,11 +743,12 @@ class TestNesMapperBanks(unittest.TestCase):
                 if mapper == 532:
                     self.assertEqual(actual[7] & 12, 8)
                     self.assertEqual(actual[8], 2)
-                self.assertEqual(writes[:64], [(0xe000, 0, 10)] * 64)
-                self.assertEqual(sum(1 for addr, value, mode in writes
-                                     if addr == 0xe800 and value == 0xc0), 65)
-                self.assertTrue(all(addr >= 0x8000 and mode == 10
-                                    for addr, value, mode in writes))
+                expected = [(0xe000, 0, 10)] * 64
+                expected += [(0xe000, i, 10) for i in range(p // 8)]
+                expected += [(0xe800, 0xc0, 10)] * 65
+                expected += [(0x8000 + (i % 8) * 0x800, i, 10)
+                             for i in range(c)]
+                self.assertEqual(writes, expected)
             else:
                 self.assertTrue(all(addr >= 0x8000 and mode == 10
                                     for addr, value, mode in writes))

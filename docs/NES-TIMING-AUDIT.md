@@ -238,3 +238,41 @@ registers, not an actual save write. Its ordinary CPU mode is a
 logical match but electrical timing is unverified. Keep its nonbattery
 restriction; review 210 separately. Next: VRC and Namco direct ports,
 then discrete bus-conflict scans. Native test execution pending.
+
+## Stage 6: VRC and Namco direct-register review
+
+Pinned PRG/CHR loops compared for 21/22/23/24/25/26/27/73/75/85,
+252/253, 19/532 and 210. The geometry and submapper gates remain
+unchanged. 21.1 uses B002, 22 uses shifted CHR values, 23 resolves
+its known wiring instead of the upstream ROM-date heuristic, 24/26
+share B003/D000, 75 retains explicit NES_REG E000 and 85.1
+uses A000/A008 through D000/D008. 252/253 retain catalog CRC and
+overlay handling; no additional RAM accesses.
+
+Mapper 25: upstream 9005/B00A are combined aliases, not incorrect
+bank algorithms. For the two approved NES2 variants emit canonical
+physical addresses 9001/B002 (VRC4b) or 9004/B008 (VRC4d).
+The original bank loop and data remain unchanged. Reject wrong
+phase and out-of-range PRG values. Mock enforces physical variant.
+Reference: https://www.nesdev.org/wiki/NES_2.0_submappers.
+
+Mapper 210: N175/340 do not have N163's CHR-RAM overlay. Suppress
+the inherited E800=C0 CHR-phase write, which actually selects
+PRG bank zero on these ASICs. Keep E000/E800 PRG bank pairs and
+8000 CHR selection; no C000 RAM enable. Tighten phase/geometry
+checks. Reference: https://www.nesdev.org/wiki/INES_Mapper_210.
+
+Mapper 19/532: retain the special upstream 64 E000 initial writes,
+PRG bank selection, 65 E800=C0 writes and eight CHR selectors.
+E800 disables nametable RAM overlay for CHR pages E0-FF on N163.
+Do not confuse with 210. Tighten phase/geometry validation of both
+helpers and assert entire register trace in mock tests; no F800
+or 4800 chip RAM accesses. Reference: https://www.nesdev.org/wiki/Namco_163.
+
+Exact sequence assertions also cover 21/25/85/210. Ordinary VRC
+and Namco ports still use a mix of tight and legacy kernel timing.
+Do not extend the short-M2 dispatch to every direct port without
+specific need and measurement; especially Namco's upstream
+write_ram_byte has a distinct post-M2 hold. No kernel changes in
+this stage, no expansion of battery support, native tests pending.
+Next: discrete conflict-safe reads/writes and address masks.

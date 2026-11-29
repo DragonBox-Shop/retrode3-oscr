@@ -158,7 +158,7 @@ bool family_new(unsigned m)
 }
 unsigned direct_prg[2] = {}, direct_chr[8] = {};
 unsigned kaiser_selected = 0xffu;
-unsigned vrc23_submapper = 1u;
+unsigned vrc23_submapper = 1u, vrc25_submapper = 1u;
 bool vrc23_swapped = true;
 unsigned action53_select = 0xffu;
 unsigned bandai153_outer[4] = {};
@@ -200,6 +200,10 @@ void init()
         const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
         if (sub) vrc23_submapper = static_cast<unsigned>(std::atoi(sub));
         vrc23_swapped = vrc23_submapper != 3u;
+    }
+    if (mapper == 25) {
+        const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
+        if (sub) vrc25_submapper = static_cast<unsigned>(std::atoi(sub));
     }
     if (mapper == 16) {
         const char *sub = std::getenv("RETRODE_MOCK_NES_SUBMAPPER");
@@ -1764,11 +1768,11 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
             else return -1;
             break;
         case 25:
-            if (address == 0x9005u && value == 0u) {}
+            if (address == (vrc25_submapper == 1u ? 0x9001u : 0x9004u) && value == 0u) {}
             else if (address == 0x8000u && value < 32u) direct_prg[0] = value;
             else if (address == 0xb000u && value < 16u)
                 direct_chr[0] = (direct_chr[0] & 240u) | value;
-            else if (address == 0xb00au && value < 16u)
+            else if (address == (vrc25_submapper == 1u ? 0xb002u : 0xb008u) && value < 16u)
                 direct_chr[0] = (direct_chr[0] & 15u) | (value << 4);
             else return -1;
             break;
@@ -1782,7 +1786,6 @@ extern "C" int nes_write(std::uint16_t address, void *buf,
         case 210:
             if (address == 0xe000u && value < 32u) direct_prg[0] = value;
             else if (address == 0xe800u && value < 32u) direct_prg[1] = value;
-            else if (address == 0xe800u && value == 0xc0u) direct_prg[1] = 0u;
             else if (address == 0x8000u) direct_chr[0] = value;
             else return -1;
             break;
