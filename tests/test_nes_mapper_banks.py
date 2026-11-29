@@ -770,8 +770,29 @@ class TestNesMapperBanks(unittest.TestCase):
                           for line in handle if line.strip()]
             self.assertTrue(all(0 <= value <= 255 and mode == 10
                                 for addr, value, mode in writes))
+            # Only the reviewed outer latch boards may enable the
+            # MMC3 RAM-write output. Other profiles suppress the
+            # upstream A001=80 write rather than enabling WRAM.
+            ram_gate = [value for addr, value, mode in writes if addr == 0xa001]
             if mapper in (37, 47, 49):
                 self.assertEqual(writes[0], (0xa001, 0x80, 10))
+                self.assertEqual(ram_gate, [0x80, 0x80])
+            elif mapper == 44:
+                self.assertTrue(ram_gate)
+                self.assertTrue(all(0x80 <= value <= 0x87 for value in ram_gate))
+            else:
+                self.assertEqual(ram_gate, [], mapper)
+            outer_ports = {
+                12: {0x4132}, 37: {0x6000}, 44: set(),
+                47: {0x6000}, 49: {0x6000, 0x6800},
+                115: {0x6000, 0x6001}, 116: {0x4100},
+                134: {0x6000, 0x6001}, 248: {0x6000, 0x6001},
+                351: {0x5000, 0x5001, 0x5002},
+            }
+            self.assertEqual(set(addr for addr, value, mode in writes
+                                 if addr < 0x8000), outer_ports[mapper])
+            self.assertTrue(all(addr in (0x8000, 0x8001, 0xa001)
+                                for addr, value, mode in writes if addr >= 0x8000))
             if mapper == 47:
                 self.assertEqual(set((addr, value) for addr, value, mode in writes
                                      if addr < 0x8000), {(0x6000, 0), (0x6000, 1)})

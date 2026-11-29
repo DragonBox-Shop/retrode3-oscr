@@ -1,5 +1,11 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Timing-/Bus-Audit: MMC3-Register (2026-11-29)
+
+- 13 weitere physische MMC3-/Outer-Registeradressen im Kernel-Experiment `9823bea` fuer kurzen M2-Pfad qualifiziert. Keine neuen Schreibrechte; andere Mapper an denselben Adressen brauchen ebenfalls Regressionstests.
+- A001-RAM-Gates und physische Outer-Port-Mengen in den nativen Tests genauer abgesichert. Bestehende HAL-Policies bleiben unveraendert.
+- [Audit-Matrix](NES-TIMING-AUDIT.md) aktualisiert. Build, native Tests, Messungen und reale CRCs offen. Kernel develop/master unveraendert.
+
 ## Timing-/Bus-Audit: Read-Latches (2026-11-29)
 
 - MMC2/4: Original-CHR-Sequenz setzt FD/FE auf dieselbe Bank; HAL unveraendert. Mock simuliert nun beide Register und die unterschiedlichen PPU-Trigger; Regression fuer beide Initialzustände, Bankfolge, Lese- und Schreibtrace.

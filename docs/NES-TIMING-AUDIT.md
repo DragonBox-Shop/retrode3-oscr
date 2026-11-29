@@ -158,3 +158,48 @@ CRC regressions. Source inventory is complete; electrical audit is not.
 - No production HAL or kernel timing changed in this stage. Native
   tests have not run here. Hardware validation and the rest of the
   family audit remain pending.
+
+## Stage 4: MMC3 / outer MMC3 physical register dispatch
+
+The pinned common PRG/CHR switches, generated patch reasons and
+outer_mmc3_write/cyclic_mmc3_write were reviewed for shared primitives
+and physical register selection. Existing changes to upstream are
+intentional, not timing fixes: mapper 47 data-latch correction,
+126 CHR order, 315 outer PRG bits, 196 rewired data port,
+245 two CHR selectors, 224/268 physical window filtering,
+45 cyclic initialization, 165/195 overlay/latch handling.
+
+| Physical port | Profiles using it in outer MMC3 policy | Previous timing |
+|---|---|---|
+| 8000/8001/A001 | common inner MMC3 / gated latch | tight |
+| 5000-5003 | 351, 224, 268 | tight |
+| 6000-6003 | 37, 45, 47, 49, 52, 115, 134, 248, 268 | tight |
+| 7000-7003 | 268.2 | fixed in previous experiment |
+| 8002/8004 | 196.1/196.2 | legacy |
+| 4100/4132 | 116/12 | legacy |
+| 5FF0-5FF3 | 176 | legacy |
+| 6800/6803 | 49, 126, 315, 422, 534 (6803 init only 126/422/534) | legacy |
+| 6800/6810/6820/6830 | 366 | legacy |
+
+The 13 additional addresses are now qualified for the existing native
+timing primitive on the experimental kernel branch:
+[9823bea](https://github.com/DragonBox-Shop/retrode3-kernel/commit/9823bea801dc9e74d7c46d044f9b3980264347d3).
+No change in userspace write permissions or mapper algorithms. The
+kernel dispatch is address-based, so other mapper writes at the same
+addresses also change waveform; test those overlaps. Legacy fallback
+remains for unqualified topology or disabled short M2. Actual need
+for shorter M2 low on these boards is not established by code review.
+
+RAM gate review: ordinary MMC3 suppresses A001=80; 37/47/49/52/126/
+422/534/315 deliberately use it for the board's outer latch, 44 uses
+80-87 as the bank register, and 45 retains the upstream CHR-phase
+unlock. 176/366 and 165/195/224 explicitly write zero in their reviewed
+initialization paths; 245 omits the upstream enable. Adapter battery
+restrictions remain unchanged. Strengthened logical regression for
+exact physical outer-port sets and A001 writes, complementing the
+existing full payload and 176/196/366 exact write traces. Native tests
+and electrical proof pending; no claim that every board is qualified.
+
+Next review: common CPU writes outside the timing allowlist, notably
+MMC1 serial timing and direct VRC/Namco registers; keep special
+register strobes separate and do not relax battery restrictions.
