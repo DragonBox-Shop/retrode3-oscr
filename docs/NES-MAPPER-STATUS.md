@@ -1,5 +1,12 @@
 # NES-Mapping: aktueller Entwicklungsstand und Chat-Handoff
 
+## Timing-/Bus-Audit: Transfergrenzen (2026-11-29)
+
+- Kernel develop 5c44004: normaler PRG/CHR-Read hinterlaesst definierten Bus-Idle; NES-Handle bei erkannter Entnahme invalidiert.
+- CE-Gating/M2 am Cartridge und Zusatz-/RD-Puls beim PRG-Lesen bleiben Messaufgaben. 50-ms-Detect-Poll ist kein lueckenloser Hotplug-Schutz.
+- CLI-Lock und release/nes_close geprueft. [Audit-Matrix](NES-TIMING-AUDIT.md) enthaelt Build-/Testreihenfolge und offene Freigabepunkte.
+- Naechster Schritt: native Builds und Regressionstests, dann Zielhardware. Master unveraendert.
+
 ## Timing-/Bus-Audit: Pulse/Reset (2026-11-29)
 
 - Kernel develop db49aec: ROMSEL vor M2 am Ende erfolgreicher Puls-Writes deaktivieren; PPU-Strobes vor Adressaenderung beim Cleanup freigeben; GPIO-Guards erweitert.

@@ -352,3 +352,51 @@ not run here. The kernel's CE select/deselect may gate M2 or other
 signals at the adapter: logic analyzer and plugin schematic still
 required. Next: shared-bus selection/idle and inter-syscall timing,
 then build and regression execution. Master remains unchanged.
+
+## Stage 9: shared bus and transfer boundaries
+
+Kernel develop [5c44004](https://github.com/DragonBox-Shop/retrode3-kernel/commit/5c440045b45c6bef6eebc9927e06699a676a0e87):
+plain NES PRG/CHR read paths now deassert ROMSEL at the last
+address, release both PPU strobes, restore CPU read/data input
+and M2 high before deselecting. The same helper handles plain
+read/write errors. No intentionally added M2 pulse. Successful
+write and dedicated pulse/reset paths retain their existing idle
+sequence. Extra per-block GPIO overhead needs benchmarking.
+
+The kernel scopes physical selection to each syscall. DTS uses
+separate CE (PB24) and M2 (PC26) pins. A SoC M2-high request is
+not proof that M2 stays high at the cartridge when CE is inactive
+or other slots use the shared bus. No continuous selection or
+kernel lock across userspace calls introduced. The CLI's BusLock
+covers the operation; OpenCore::~OpenCore invokes release, which
+calls close_slot/nes_close. The library caches the fd during the
+operation, so a detected removal/reinsert now invalidates it
+rather than reopening mid-dump. Every scoped NES access checks
+detect and open epoch before/after. 50 ms polling cannot guarantee
+detection of shorter removal/reinsert intervals. No claim of
+electrical hotplug safety.
+
+### Next acceptance sequence
+
+1. Build normal develop OSCR package and execute the full native
+   regression suite (including production module, generator and
+   mock; verify all recent unexecuted tests).
+2. Compile only retrode3.ko in the prepared target kernel tree
+   using existing MIPS32R2 little-endian configuration and
+   Module.symvers, or normal develop package builder. No full
+   kernel build solely for driver changes.
+3. On target, record installed package versions, kernel vermagic
+   and module parameters. Keep a recoverable original module/SD
+   card. Compare known ROM CRCs and timings (NROM, MMC1 nonbattery,
+   MMC3, SMD133 Metal Storm, available other families). Test ordinary
+   and special reads separately; use expendable hardware for writes.
+4. Capture cartridge-side M2, ROMSEL, CE, CPU R/W, PPU RD/WR at
+   start/end of reads and writes, across 512-byte boundaries,
+   USB/controller activity and removal. Verify PRG extra RD pulse
+   and adapter CE gating before removing/changing either.
+5. Remaining unresolved family-specific assumptions (combined
+   address/data latches 62/228/519, battery protection, physical
+   reset thresholds and 29/74 hardware blocks) remain explicit
+   release gates. Source review is not electrical qualification.
+
+No build or tests executed in this stage. Master unchanged.
