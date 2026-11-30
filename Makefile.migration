@@ -240,7 +240,16 @@ build/migration/registry-fixtures/bad.so: tests/mock_core_module.cpp \
 .PHONY: native-core-registry test-core-registry
 native-core-registry: build/migration/retrode3-cli build/migration/retrode3-corectl
 
-test-core-registry: native-core-registry \
+# Public optional save ABI must remain C and C++ compatible.
+.PHONY: test-core-save-abi
+test-core-save-abi:
+	mkdir -p build/migration
+	$(CC) -std=c99 -Wall -Wextra -Werror -pedantic $(NATIVE_INCLUDES) tests/core_save_abi_v1_test.c -o build/migration/core_save_abi_v1_c
+	./build/migration/core_save_abi_v1_c
+	$(CXX) $(NATIVE_CXXFLAGS) $(NATIVE_INCLUDES) -x c++ tests/core_save_abi_v1_test.c -o build/migration/core_save_abi_v1_cpp
+	./build/migration/core_save_abi_v1_cpp
+
+test-core-registry: test-core-save-abi native-core-registry \
 	build/migration/retrode3-cli-mock build/migration/retrode3-corectl-mock \
 	build/migration/registry-fixtures/snes.so \
 	build/migration/registry-fixtures/md.so \
