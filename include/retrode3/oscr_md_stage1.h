@@ -3,7 +3,7 @@
 // Shared read-only MegaDrive stage-1 logic used by both the legacy physical
 // acceptance executable and the new dynamically loadable core adapter.
 // Sanni's pinned readWord()/copyToRomName() are linked in from the
-// generated original-OSCR archive. No writes or mapper controls here.
+// generated original-OSCR archive. Save reads use a bounded latch control.
 #include <cstddef>
 #include <string>
 #include "retrode3/oscr_md_save.h"
@@ -33,9 +33,9 @@ Probe probe();
 void read_rom(Probe const &info, std::size_t size, void *context,
               WriteFn write, CancelledFn cancelled);
 
-// Read-only Save profiles. Direct SRAM never performs a control write;
-// the Sonic3 FRAM path requires a known ROM CRC before its TIME-only latch.
-enum class SaveProfile { Unsupported, DirectSram, Sonic3Fram };
+// Ordinary SRAM uses one latch/read/unlatch sequence for all ROM sizes.
+// Sonic3 FRAM requires a known ROM CRC and its dedicated kernel read mode.
+enum class SaveProfile { Unsupported, StandardSram, Sonic3Fram };
 SaveProfile save_profile(const Probe &info);
 std::uint32_t save_size(const Probe &info);
 bool same_cartridge(const Probe &a, const Probe &b);

@@ -1,6 +1,6 @@
 // Synthetic Retrode3 MD kernel ABI for the original upstream C++ word reader.
-// No save-memory writes or real hardware access. Only the exact FRAM
-// mode latch is modeled, with optional trace and injected errors.
+// No save-memory writes or real hardware access. Ordinary SRAM and FRAM
+// latches are modeled separately, with optional trace and injected errors.
 #include "retrode3-lib.h"
 #include <cstdint>
 #include <cstdlib>
@@ -8,11 +8,12 @@
 #include <cstdio>
 
 namespace {
-unsigned char rom[2097152];
+unsigned char rom[4194304];
 unsigned rom_size = 524288;
 bool initialized = false;
 bool fram_active = false;
 bool fram_fixture = false;
+bool sram_active = false;
 void trace(const char *line) {
     const char *path = std::getenv("RETRODE_MOCK_MD_TRACE");
     if (path) { std::FILE *f = std::fopen(path, "a"); if (f) { std::fprintf(f, "%s\n", line); std::fclose(f); } }
@@ -50,6 +51,12 @@ void init()
             p[8+i]=static_cast<unsigned char>(end>>(24-8*i));
         }
     }
+    const char *mib = std::getenv("RETRODE_MOCK_MD_ROM_MIB");
+    if (mib && !fram_fixture &&
+        (std::strcmp(mib,"2")==0 || std::strcmp(mib,"3")==0 || std::strcmp(mib,"4")==0)) {
+        rom_size = static_cast<unsigned>(mib[0] - '0') * 0x100000u;
+        rom[0x1a5] = static_cast<unsigned char>((rom_size - 1u) >> 16);
+    }
     if (fram_fixture) {
         rom_size = 0x200000u;
         rom[0x1a5] = 0x1f;
@@ -83,8 +90,17 @@ extern "C" int md_read(std::uint32_t addr, void *buffer, std::uint32_t count, in
         *static_cast<unsigned char *>(buffer) = fram_active ? 1u : 0u;
         return 1;
     }
+    if (mode == MD_MODE_SRAM_LATCH && addr == 0 && count == 1) {
+        if (std::getenv("RETRODE_MOCK_MD_NO_SRAM_LATCH")) return -1;
+        *static_cast<unsigned char *>(buffer) = sram_active ? 1u : 0u;
+        return 1;
+    }
     if (mode != MD_MODE_P10 && mode != MD_MODE_ROM) return -1;
-    if (addr >= 0x200000u && addr < 0x210000u) {
+    if (sram_active && mode != MD_MODE_P10) return -1;
+    // Small cartridges expose SRAM directly; large cartridges need the latch.
+    // Before enabling a large cartridge, the overlapping window is ROM.
+    if (addr >= 0x200000u && addr < 0x210000u &&
+        (fram_fixture || rom_size <= 0x200000u || sram_active)) {
         const char *save = std::getenv("RETRODE_MOCK_MD_SAVE");
         if (!save || (fram_fixture && (!fram_active || mode != MD_MODE_P10))) return -1;
         if (std::getenv("RETRODE_MOCK_MD_SAVE_FAIL")) return -1;
@@ -106,6 +122,19 @@ extern "C" int md_enablefram(int enable)
     if (!fram_fixture || (enable != 0 && enable != 1)) return -1;
     trace(enable ? "fram-enable" : "fram-disable");
     fram_active = enable != 0;
+    return 1;
+}
+extern "C" int md_write(std::uint32_t addr, void *buffer, std::uint32_t count, int mode)
+{
+    init();
+    if (mode != MD_MODE_SRAM_LATCH || addr != 0xa13001u || count != 1 ||
+        fram_fixture || fram_active || std::getenv("RETRODE_MOCK_MD_NO_SRAM_LATCH"))
+        return -1;
+    const unsigned char value = *static_cast<unsigned char *>(buffer);
+    if (value > 1u) return -1;
+    trace(value ? "sram-enable" : "sram-disable");
+    sram_active = value != 0;
+    if (value && std::getenv("RETRODE_MOCK_MD_LATCH_FAIL")) return -1;
     return 1;
 }
 extern "C" int md_close(void) { return 0; }

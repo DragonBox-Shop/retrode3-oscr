@@ -2,7 +2,7 @@
 // This is the already physically accepted original-OSCR readWord()/ROM-block
 // path, factored out of the legacy CLI for the new dynamic core. Do NOT use
 // for 32X, SVP, lock-on or arbitrary mapper writes. Save operations below
-// are separate reviewed direct-SRAM and Sonic3 FRAM paths.
+// share the generated data reader, with ordinary SRAM or Sonic3 FRAM latch mode.
 #include "retrode3/oscr_md_stage1.h"
 #include "retrode3/oscr_md_compat.h"
 #include "retrode3/read_bus.h"
@@ -108,10 +108,10 @@ SaveProfile save_profile(const Probe &info)
             return SaveProfile::Sonic3Fram;
         return SaveProfile::Unsupported;
     }
-    // With no ROM/SRAM overlap the ordinary direct window requires no
-    // write strobe. Header geometry alone never authorizes a mapper write.
-    if (g.valid && info.size <= 0x200000u)
-        return SaveProfile::DirectSram;
+    // Standard SRAM uses the same TIME-only enable/disable sequence for
+    // both non-overlapping and overlapping ROM windows. No arbitrary writes.
+    if (g.valid)
+        return SaveProfile::StandardSram;
     return SaveProfile::Unsupported;
 }
 
@@ -120,7 +120,7 @@ std::uint32_t save_size(const Probe &info)
     const SaveProfile profile = save_profile(info);
     if (profile == SaveProfile::Sonic3Fram)
         return 512u; // FM1208S: 4 kbit; any larger window is a mirror.
-    return profile == SaveProfile::DirectSram ? info.save.bytes : 0u;
+    return profile == SaveProfile::StandardSram ? info.save.bytes : 0u;
 }
 
 bool same_cartridge(const Probe &a, const Probe &b)
@@ -153,26 +153,31 @@ int crc_cancel(void *opaque)
     IdentityCrc &ctx = *static_cast<IdentityCrc *>(opaque);
     return ctx.io->cancelled(ctx.io->context);
 }
-bool fram_mode()
+bool latch_mode(SaveProfile profile)
 {
-    std::uint8_t mode = 0xffu;
-    if (md_read(0, &mode, 1, MD_MODE_ENSRAM) != 1 || mode > 1u)
-        throw std::runtime_error("cannot read MegaDrive FRAM mode");
-    return mode != 0;
+    std::uint8_t state = 0xffu;
+    const int mode = profile == SaveProfile::Sonic3Fram ?
+        MD_MODE_ENSRAM : MD_MODE_SRAM_LATCH;
+    if (md_read(0, &state, 1, mode) != 1 || state > 1u)
+        throw std::runtime_error("MegaDrive save latch status unavailable; check kernel version");
+    return state != 0;
 }
-void fram_latch(bool enable)
+void save_latch(SaveProfile profile, bool enable)
 {
-    // Existing kernel's dedicated TIME-only pulse, never MD_MODE_TIME
-    // (the latter drives WE and can damage Sonic3 save data).
-    if (md_enablefram(enable ? 1 : 0) != 1 || fram_mode() != enable)
-        throw std::runtime_error("MegaDrive FRAM latch or mode readback failed");
+    // Only the dedicated TIME-only modes are permitted. Never use legacy
+    // MD_MODE_TIME (WE strobe) or the uninitialized md_set_mapper buffer.
+    std::uint8_t value = enable ? 1u : 0u;
+    const int result = profile == SaveProfile::Sonic3Fram ?
+        md_enablefram(value) : md_write(0xa13001u, &value, 1, MD_MODE_SRAM_LATCH);
+    if (result != 1 || latch_mode(profile) != enable)
+        throw std::runtime_error("MegaDrive save latch or mode readback failed");
 }
 }
 
 void verify_fram_identity(const Probe &info, const retrode3_host_io_v1 *io)
 {
     if (save_profile(info) != SaveProfile::Sonic3Fram || !io || !io->cancelled ||
-        fram_mode())
+        latch_mode(SaveProfile::Sonic3Fram) || latch_mode(SaveProfile::StandardSram))
         throw std::runtime_error("invalid Sonic3 FRAM identity or stale latch");
     IdentityCrc ctx = {io, 0xffffffffu};
     read_rom(info, info.size, &ctx, crc_bytes, crc_cancel);
@@ -193,9 +198,8 @@ void read_save(const Probe &info, const retrode3_host_io_v1 *io)
         throw std::runtime_error("unsupported MegaDrive save or host IO");
     if (io->cancelled(io->context))
         throw std::runtime_error("cancelled");
-    if (fram_mode())
-        throw std::runtime_error("stale MegaDrive FRAM mode; remove cartridge and reinsert");
-    const bool fram = profile == SaveProfile::Sonic3Fram;
+    if (latch_mode(SaveProfile::Sonic3Fram) || latch_mode(SaveProfile::StandardSram))
+        throw std::runtime_error("stale MegaDrive save latch; remove cartridge and reinsert");
     const unsigned type = info.save.kind == mdsave::Kind::Odd8 ? 1u :
         info.save.kind == mdsave::Kind::Even8 ? 2u : 3u;
     const std::uint32_t words = save_size(info) / (type == 3u ? 2u : 1u);
@@ -203,19 +207,17 @@ void read_save(const Probe &info, const retrode3_host_io_v1 *io)
     // essential in FRAM mode: the kernel uses one CE cycle per odd byte.
     // The MD_ROM x16 fast path must not be used for FRAM.
     try {
-        if (fram) fram_latch(true);
+        save_latch(profile, true);
         OSCR::Cores::MegaDrive::readPackedSram(0x100000u, words,
             static_cast<std::uint8_t>(type), io);
     } catch (...) {
-        if (fram) {
-            // Even a failed enable may have started a latch pulse. The
-            // kernel's per-open presence check rejects cleanup after removal.
-            try { fram_latch(false); }
-            catch (...) { throw std::runtime_error("FRAM read failed and latch cleanup failed; remove cartridge"); }
-        }
+        // Even a failed enable may have started a latch pulse. The
+        // kernel's per-open presence check rejects cleanup after removal.
+        try { save_latch(profile, false); }
+        catch (...) { throw std::runtime_error("MegaDrive save read and latch cleanup failed; remove cartridge"); }
         throw;
     }
-    if (fram) fram_latch(false);
+    save_latch(profile, false);
     if (io->cancelled(io->context))
         throw std::runtime_error("cancelled");
     if (!same_cartridge(info, probe()))

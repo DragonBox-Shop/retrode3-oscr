@@ -141,7 +141,7 @@ int fast_probe_json_v3(char *out, size_t capacity, char *err, size_t cap)
             ",\"read_supported\":" + (save_supported ? "true" : "false") +
             ",\"write_supported\":false,\"reason\":" + retrode3::json_quote_v3(
                 save_supported ? (fram ? "Sonic3 FRAM: ROM identity checked before latch; hardware test pending" :
-                "Direct SRAM, no mapper writes") : "Unsupported or overlapping save mapping") + "}}";
+                "Standard SRAM: TIME-only latch, hardware test pending") : "Unsupported save mapping") + "}}";
         if (!out || json.size() + 1 > capacity)
             return fail(err, cap, "MegaDrive v3 probe buffer too small");
         std::memcpy(out, json.c_str(), json.size() + 1);

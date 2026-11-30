@@ -186,3 +186,27 @@ matching backups before enabling any restoration path.
 
 No assumption of hardware acceptance or production release should
 be made from mocked header/codec tests.
+
+## Unified ordinary SRAM read path (2026-11-30, develop)
+
+The earlier discovery-only section is historical. The shared optional save ABI
+now reads ordinary SRAM using the same generated upstream readPackedSram()
+for all supported linear ROM sizes (512 B to 4 MiB), including overlapping
+ROM/SRAM windows above 2 MiB. The sequence follows pinned OSCR enableSram(1),
+readSram(), enableSram(0), with the host's two independent read passes.
+
+Requires kernel develop at 43ff3e2401b5 or newer with MD_SRAM_LATCH mode 7.
+Read mode 7 at byte address 0 returns software state; one Boolean byte written
+at 0xa13001 requests the reviewed TIME-only latch pulse (no CE/OE/WE).
+The ordinary SRAM path never enters the special Sonic3 FRAM read mode. Mode 5
+remains reserved for the CRC-approved Sonic3 path. Neither path uses legacy
+MD_MODE_TIME or md_set_mapper. The status is software tracking, not proof
+that a physical cartridge accepted the latch. A missing kernel ABI fails before
+attempting a latch; failure/cancellation attempts disable, and removal invalidates
+the per-open generation. Normal ROM block reads are unchanged when unlatched.
+
+Only canonical validated SRAM geometry is supported; EEPROM, unsupported ROM
+mappings and save restoration stay blocked. Mock fixtures exercise the same
+sequence below, at and above 2 MiB (including 3/4 MiB overlap), packed byte lanes,
+FRAM isolation and error cleanup. Electrical and physical cartridge acceptance
+remain pending; compare actual save data with an independent known-good reader.

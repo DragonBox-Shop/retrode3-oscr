@@ -110,14 +110,19 @@ class TestRealMdAdapter(unittest.TestCase):
 
     def test_v3_save_header_reports_approved_geometry(self):
         self.enable()
-        cases = (("odd", "sram_odd8", 8192, True),
-                 ("even", "sram_even8", 8192, True),
-                 ("both", "sram_both16", 65536, True),
-                 ("eeprom", "parallel_eeprom", 0, False),
-                 ("invalid", "sram_odd8", 0, False))
-        for key, kind, size, valid in cases:
+        cases = (("odd", "sram_odd8", 8192, True, None),
+                 ("even", "sram_even8", 8192, True, None),
+                 ("both", "sram_both16", 65536, True, None),
+                 ("odd", "sram_odd8", 8192, True, "2"),
+                 ("odd", "sram_odd8", 8192, True, "3"),
+                 ("both", "sram_both16", 65536, True, "4"),
+                 ("eeprom", "parallel_eeprom", 0, False, "3"),
+                 ("invalid", "sram_odd8", 0, False, None))
+        for key, kind, size, valid, mib in cases:
             env = os.environ.copy()
             env["RETRODE_MOCK_MD_SAVE"] = key
+            if mib:
+                env["RETRODE_MOCK_MD_ROM_MIB"] = mib
             rc, events, errors = self.host([
                 {"command":"probe", "core":"md", "request_id":key}
             ], env=env)
@@ -138,13 +143,18 @@ class TestRealMdAdapter(unittest.TestCase):
 
     def test_save_reads_exact_packed_data_without_memory_writes(self):
         self.enable()
-        for kind, size, lane in (("odd",8192,1), ("even",8192,0), ("both",65536,None),
-                                 ("fram",512,1)):
+        for kind, size, lane, mib in (("odd",8192,1,None), ("even",8192,0,None),
+                                      ("both",65536,None,None), ("odd",8192,1,"2"),
+                                      ("odd",8192,1,"3"), ("even",8192,0,"3"),
+                                      ("both",65536,None,"4"), ("fram",512,1,None)):
             env = os.environ.copy()
             env["RETRODE_MOCK_MD_SAVE"] = kind
-            trace = os.path.join(self.temp.name, kind + ".trace")
+            if mib:
+                env["RETRODE_MOCK_MD_ROM_MIB"] = mib
+            key = kind + (mib or "")
+            trace = os.path.join(self.temp.name, key + ".trace")
             env["RETRODE_MOCK_MD_TRACE"] = trace
-            output = os.path.join(self.temp.name, kind + ".srm")
+            output = os.path.join(self.temp.name, key + ".srm")
             rc, events, errors = self.host([
                 {"command":"probe", "core":"md", "request_id":"p"},
                 {"command":"read_save", "core":"md", "request_id":"s", "output":output}
@@ -164,6 +174,33 @@ class TestRealMdAdapter(unittest.TestCase):
                 with io.open(trace,"r") as handle:
                     self.assertEqual(handle.read().splitlines(),
                         ["fram-enable","fram-disable","fram-enable","fram-disable"])
+            else:
+                with io.open(trace,"r") as handle:
+                    self.assertEqual(handle.read().splitlines(),
+                        ["sram-enable","sram-disable","sram-enable","sram-disable"])
+
+    def test_ordinary_save_errors_restore_latch_or_fail_before_enable(self):
+        self.enable()
+        for failure, expected in (
+                ("RETRODE_MOCK_MD_SAVE_FAIL", ["sram-enable","sram-disable"]),
+                ("RETRODE_MOCK_MD_LATCH_FAIL", ["sram-enable","sram-disable"]),
+                ("RETRODE_MOCK_MD_NO_SRAM_LATCH", [])):
+            env = os.environ.copy()
+            env["RETRODE_MOCK_MD_SAVE"] = "odd"
+            env["RETRODE_MOCK_MD_ROM_MIB"] = "3"
+            env[failure] = "1"
+            trace = os.path.join(self.temp.name, failure + ".trace")
+            env["RETRODE_MOCK_MD_TRACE"] = trace
+            output = os.path.join(self.temp.name, failure + ".srm")
+            rc, events, errors = self.host([
+                {"command":"read_save", "core":"md", "request_id":"s", "output":output}
+            ], env=env)
+            self.assertEqual(rc,0,errors)
+            self.assertEqual(events[-1]["event"],"error",events)
+            self.assertFalse(os.path.exists(output))
+            if expected:
+                with io.open(trace,"r") as handle:
+                    self.assertEqual(handle.read().splitlines(),expected)
             else:
                 self.assertFalse(os.path.exists(trace))
 
