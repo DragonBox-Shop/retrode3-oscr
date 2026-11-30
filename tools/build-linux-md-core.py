@@ -3,7 +3,7 @@
 
 Only the AVR register-level readWord body is replaced by the typed kernel
 HAL. Original source signatures and copyToRomName implementation are retained.
-This is a deliberately partial, read-only native stage, not a full MD port.
+The generated packed save writer is callback-only; no live write authorization here.
 """
 import argparse
 import io
@@ -153,6 +153,93 @@ def extract_sram(source):
             + loop + '  }\n')
 
 
+# Exact pinned upstream SRAM write loop. The Linux transport deliberately
+# receives the selected lane, so an 8-bit save never writes the unused lane.
+EXPECTED_SRAM_WRITE_LOOP = """    // Write to the lower byte
+    if (saveType == 1)
+    {
+      for (uint32_t currByte = sramBase; currByte < sramBase + sramSize; currByte++)
+      {
+        if (segaSram16bit > 0)
+        {
+          // skip high byte
+          OSCR::Storage::Shared::sharedFile.read();
+        }
+
+        uint16_t data = OSCR::Storage::Shared::sharedFile.read() & 0xFF;
+        writeWord(currByte, data);
+      }
+    }
+    else if (saveType == 2) // Write to the upper byte
+    {
+      for (uint32_t currByte = sramBase; currByte < sramBase + sramSize; currByte++)
+      {
+        uint16_t data = (OSCR::Storage::Shared::sharedFile.read() << 8) & 0xFF00;
+
+        writeWord(currByte, data);
+
+        if (segaSram16bit > 0)
+        {
+          // skip low byte
+          OSCR::Storage::Shared::sharedFile.read();
+        }
+      }
+    }
+    else if (saveType == 3) // Write to both bytes
+    {
+      for (uint32_t currByte = sramBase; currByte < sramBase + sramSize; currByte++)
+      {
+        uint16_t data = (OSCR::Storage::Shared::sharedFile.read() << 8) & 0xFF00;
+
+        data |= (OSCR::Storage::Shared::sharedFile.read() & 0xFF);
+
+        writeWord(currByte, data);
+      }
+    }
+    else
+      OSCR::UI::error(FS(OSCR::Strings::Errors::UnknownType));
+
+"""
+
+
+def extract_sram_write(source):
+    start = "  void writeSram()\n"
+    if source.count(start) != 1:
+        raise ValueError("Pinned MegaDrive writeSram marker changed")
+    body = source[source.index(start):]
+    first = body.index("    // Write to the lower byte")
+    last = body.index("    OSCR::Storage::Shared::close();", first)
+    loop = body[first:last]
+    if canonical(loop) != canonical(EXPECTED_SRAM_WRITE_LOOP):
+        raise ValueError("Pinned MegaDrive SRAM write loop changed; review required")
+    read = "OSCR::Storage::Shared::sharedFile.read()"
+    write = "writeWord(currByte, data);"
+    error = "OSCR::UI::error(FS(OSCR::Strings::Errors::UnknownType));"
+    if loop.count(read) != 6 or loop.count(write) != 3 or loop.count(error) != 1:
+        raise ValueError("MegaDrive SRAM write patch anchors changed")
+    loop = loop.replace(read, "nextByte()")
+    loop = loop.replace(write, "if (cancelled(context)) throw std::runtime_error(\"cancelled\");\n"
+                              "        if (writeWord(context, currByte, data, saveType))\n"
+                              "          throw std::runtime_error(\"SRAM word write rejected\");")
+    loop = loop.replace(error, 'throw std::runtime_error("unknown save type");')
+    return ('  void writePackedSram(uint32_t sramBase, uint32_t sramSize, uint8_t saveType,\n'
+            '                       const uint8_t *input, size_t size, void *context,\n'
+            '                       SaveWordWriteFn writeWord, retrode3_core_cancel_v1_fn cancelled)\n'
+            '  {\n'
+            '    if (sramBase != 0x100000u || !sramSize || sramSize > 32768u ||\n'
+            '        saveType < 1u || saveType > 3u || !input || !writeWord || !cancelled ||\n'
+            '        size != sramSize * (saveType == 3u ? 2u : 1u))\n'
+            '      throw std::runtime_error("invalid packed MegaDrive SRAM write");\n'
+            '    const unsigned segaSram16bit = 0;\n'
+            '    size_t pos = 0;\n'
+            '    const auto nextByte = [&]() -> uint8_t {\n'
+            '      if (pos >= size) throw std::runtime_error("truncated save input");\n'
+            '      return input[pos++];\n'
+            '    };\n'
+            + loop + '    if (pos != size) throw std::runtime_error("incomplete save consumption");\n'
+            '  }\n')
+
+
 def extract(source):
     for marker in (WORD_START, WORD_END, COPY_START, COPY_END):
         if source.count(marker) != 1:
@@ -173,7 +260,7 @@ def extract(source):
             '  {\n'
             '    return OSCR::RetroDe3::readWord(myAddress);\n'
             '  }\n\n'
-            + helper + '\n' + extract_sram(source) + '\n}}}\n')
+            + helper + '\n' + extract_sram(source) + '\n' + extract_sram_write(source) + '\n}}}\n')
 
 
 def main(argv=None):

@@ -215,3 +215,16 @@ For overlapping ordinary SRAM, compare the pre-latch ROM bytes with the
 post-latch packed save bytes using the generated reader. If all overlapping
 bytes are identical, reject the backup rather than publishing a repeatable
 ROM dump. This conservative check may reject a genuinely identical save.
+
+## Ordinary SRAM restoration preparation (2026-11-30)
+
+Cave Story MD (4 MiB) passed physical save readback on kernel 4dcc7696:
+A130F1 with TIME and WE0 is necessary on that board. Sonic3 keeps TIME-only.
+The generated packed writer now extracts the exact pinned OSCR writeSram()
+loops and replaces only input storage and word I/O with checked callbacks.
+The callback retains the upstream word address and lane type; packed input
+size is checked before invoking it. Tests cover each lane, bounds, rejection
+and cancellation. No live write callback or save-restore feature is enabled
+by this generator change. The kernel write transport, durable backup,
+cartridge identity and readback verification must precede exposure in the
+normal CLI/Web flow. FRAM restore is excluded pending physical FRAM tests.

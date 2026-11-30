@@ -18,6 +18,25 @@ int write(void *opaque, const void *p, size_t n) {
     return 0;
 }
 int cancelled(void *opaque) { return static_cast<Sink *>(opaque)->cancel; }
+struct WriteSink {
+    std::vector<uint32_t> addresses;
+    std::vector<uint16_t> words;
+    uint8_t kind;
+    size_t cancel_after;
+    size_t reject_after;
+};
+int save_word(void *opaque, uint32_t addr, uint16_t word, uint8_t kind) {
+    WriteSink &s = *static_cast<WriteSink *>(opaque);
+    assert(kind == s.kind);
+    if (s.addresses.size() >= s.reject_after) return -1;
+    s.addresses.push_back(addr);
+    s.words.push_back(word);
+    return 0;
+}
+int write_cancelled(void *opaque) {
+    WriteSink &s = *static_cast<WriteSink *>(opaque);
+    return s.addresses.size() >= s.cancel_after;
+}
 uint16_t sample(uint32_t addr) {
     return static_cast<uint16_t>((addr * 37u) ^ 0x7be1u);
 }
@@ -64,4 +83,50 @@ int main() {
         catch (const std::runtime_error &) {}
     }
     assert(addresses.empty());
+
+    using OSCR::Cores::MegaDrive::writePackedSram;
+    for (uint8_t kind = 1; kind <= 3; ++kind) {
+        for (uint32_t words : {1u, 255u, 256u, 257u, 32768u}) {
+            std::vector<uint8_t> input;
+            for (uint32_t i = 0; i < words; ++i) {
+                const uint16_t word = sample(0x100000u + i);
+                if (kind & 2u) input.push_back(static_cast<uint8_t>(word >> 8));
+                if (kind & 1u) input.push_back(static_cast<uint8_t>(word));
+            }
+            WriteSink w = {{}, {}, kind, words + 1u, words + 1u};
+            writePackedSram(0x100000u, words, kind, input.data(), input.size(),
+                            &w, save_word, write_cancelled);
+            assert(w.addresses.size() == words);
+            for (uint32_t i = 0; i < words; ++i) {
+                assert(w.addresses[i] == 0x100000u + i);
+                const uint16_t mask = kind == 1u ? 0x00ffu :
+                    kind == 2u ? 0xff00u : 0xffffu;
+                assert(w.words[i] == (sample(w.addresses[i]) & mask));
+            }
+        }
+    }
+    const uint8_t input[] = {0x12, 0x34, 0x56};
+    WriteSink w = {{}, {}, 1u, 1u, 4u};
+    try {
+        writePackedSram(0x100000u, 3u, 1u, input, sizeof(input),
+                        &w, save_word, write_cancelled);
+        assert(false);
+    } catch (const std::runtime_error &) {}
+    assert(w.addresses.size() == 1u);
+    w.addresses.clear(); w.words.clear(); w.cancel_after = 4u; w.reject_after = 1u;
+    try {
+        writePackedSram(0x100000u, 3u, 1u, input, sizeof(input),
+                        &w, save_word, write_cancelled);
+        assert(false);
+    } catch (const std::runtime_error &) {}
+    assert(w.addresses.size() == 1u);
+    w.addresses.clear(); w.words.clear();
+    for (size_t size : {0u, 2u, 4u}) {
+        try {
+            writePackedSram(0x100000u, 3u, 1u, input, size,
+                            &w, save_word, write_cancelled);
+            assert(false);
+        } catch (const std::runtime_error &) {}
+        assert(w.addresses.empty());
+    }
 }
