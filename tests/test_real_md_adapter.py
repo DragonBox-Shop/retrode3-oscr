@@ -62,7 +62,7 @@ class TestRealMdAdapter(unittest.TestCase):
         self.assertTrue(cores[0]["enabled"])
         self.assertTrue(cores[0]["usable"])
         self.assertEqual(cores[0]["status"], "ready")
-        self.assertEqual(cores[0]["actions"], ["probe", "read_rom"])
+        self.assertEqual(cores[0]["actions"], ["probe", "read_rom", "read_save"])
         self.assertEqual(events[2]["event"], "capabilities")
         self.assertFalse(events[2]["write_operations"])
         schema = events[2]["selection_schema"]
@@ -108,7 +108,7 @@ class TestRealMdAdapter(unittest.TestCase):
         self.assertEqual(result["crc32"], "%08X" % (zlib.crc32(actual) & 0xffffffff))
 
 
-    def test_v3_save_header_is_metadata_only(self):
+    def test_v3_save_header_reports_approved_geometry(self):
         self.enable()
         cases = (("odd", "sram_odd8", 8192, True),
                  ("even", "sram_even8", 8192, True),
@@ -128,13 +128,66 @@ class TestRealMdAdapter(unittest.TestCase):
             self.assertEqual(save["kind"], kind)
             self.assertEqual(save["size_bytes"], size)
             self.assertEqual(save["geometry_valid"], valid)
-            self.assertFalse(save["read_supported"])
+            self.assertEqual(save["read_supported"], valid)
             self.assertFalse(save["write_supported"])
         rc, events, errors = self.host([
             {"command":"probe", "core":"md", "request_id":"none"}
         ])
         self.assertEqual(rc, 0, errors)
         self.assertFalse(events[-1]["save"]["detected"])
+
+    def test_save_reads_exact_packed_data_without_memory_writes(self):
+        self.enable()
+        for kind, size, lane in (("odd",8192,1), ("even",8192,0), ("both",65536,None),
+                                 ("fram",512,1)):
+            env = os.environ.copy()
+            env["RETRODE_MOCK_MD_SAVE"] = kind
+            trace = os.path.join(self.temp.name, kind + ".trace")
+            env["RETRODE_MOCK_MD_TRACE"] = trace
+            output = os.path.join(self.temp.name, kind + ".srm")
+            rc, events, errors = self.host([
+                {"command":"probe", "core":"md", "request_id":"p"},
+                {"command":"read_save", "core":"md", "request_id":"s", "output":output}
+            ], env=env)
+            self.assertEqual(rc, 0, errors)
+            self.assertTrue(events[1]["save"]["read_supported"], events)
+            self.assertEqual(events[-1]["event"], "result", events)
+            self.assertEqual(events[-1]["bytes_written"], size)
+            self.assertEqual(events[-1]["save_kind"], "fram" if kind == "fram" else "sram")
+            self.assertTrue(events[-1]["save_verification"]["matched"])
+            expected = bytes(((offset * 13 + (offset >> 8) + 0x31) & 255)
+                for offset in (range(size) if lane is None else range(lane, size*2, 2)))
+            with io.open(output,"rb") as handle:
+                self.assertEqual(handle.read(), expected)
+            self.assertEqual(events[-1]["crc32"], "%08X" % (zlib.crc32(expected) & 0xffffffff))
+            if kind == "fram":
+                with io.open(trace,"r") as handle:
+                    self.assertEqual(handle.read().splitlines(),
+                        ["fram-enable","fram-disable","fram-enable","fram-disable"])
+            else:
+                self.assertFalse(os.path.exists(trace))
+
+    def test_save_rejects_unknown_fram_identity_and_restores_after_failure(self):
+        self.enable()
+        for kind, failure in (("fram-unknown",False), ("fram",True), ("eeprom",False), ("invalid",False)):
+            env = os.environ.copy()
+            env["RETRODE_MOCK_MD_SAVE"] = kind
+            trace = os.path.join(self.temp.name, kind + ".trace")
+            env["RETRODE_MOCK_MD_TRACE"] = trace
+            if failure:
+                env["RETRODE_MOCK_MD_SAVE_FAIL"] = "1"
+            output = os.path.join(self.temp.name, kind + ".srm")
+            rc, events, errors = self.host([
+                {"command":"read_save", "core":"md", "request_id":"s", "output":output}
+            ], env=env)
+            self.assertEqual(rc,0,errors)
+            self.assertEqual(events[-1]["event"],"error",events)
+            self.assertFalse(os.path.exists(output))
+            if failure:
+                with io.open(trace,"r") as handle:
+                    self.assertEqual(handle.read().splitlines(),["fram-enable","fram-disable"])
+            else:
+                self.assertFalse(os.path.exists(trace))
 
     def test_v3_layout_and_validated_smaller_override(self):
         self.enable()

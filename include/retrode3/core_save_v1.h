@@ -8,7 +8,7 @@
 #include "retrode3/core_operations_v3.h"
 
 #define RETRODE3_CORE_SAVE_ABI_V1 1u
-/* Deliberately bounded first implementation: ordinary parallel SRAM. */
+/* Bounded parallel save memory (SRAM and reviewed FRAM). */
 #define RETRODE3_SAVE_MAX_BYTES_V1 (1024u * 1024u)
 
 #ifdef __cplusplus
@@ -17,7 +17,8 @@ extern "C" {
 
 enum retrode3_save_kind_v1 {
     RETRODE3_SAVE_NONE_V1 = 0,
-    RETRODE3_SAVE_SRAM_V1 = 1
+    RETRODE3_SAVE_SRAM_V1 = 1,
+    RETRODE3_SAVE_FRAM_V1 = 2
 };
 
 typedef struct retrode3_save_plan_v1 {
@@ -59,7 +60,8 @@ typedef const retrode3_core_save_operations_v1 *
 static inline int retrode3_save_plan_valid_v1(const retrode3_save_plan_v1 *p)
 {
     return p && p->struct_size == sizeof(*p) &&
-           p->kind == RETRODE3_SAVE_SRAM_V1 && p->size_bytes != 0 &&
+           (p->kind == RETRODE3_SAVE_SRAM_V1 || p->kind == RETRODE3_SAVE_FRAM_V1) &&
+           p->size_bytes != 0 &&
            p->size_bytes <= RETRODE3_SAVE_MAX_BYTES_V1;
 }
 

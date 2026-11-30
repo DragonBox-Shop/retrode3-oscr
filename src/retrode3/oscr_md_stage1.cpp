@@ -1,7 +1,8 @@
 // Shared stage-1 MegaDrive ROM probe and read-only byte streaming.
 // This is the already physically accepted original-OSCR readWord()/ROM-block
 // path, factored out of the legacy CLI for the new dynamic core. Do NOT use
-// for 32X, SVP, lock-on, mapper writes, SRAM or other special controls.
+// for 32X, SVP, lock-on or arbitrary mapper writes. Save operations below
+// are separate reviewed direct-SRAM and Sonic3 FRAM paths.
 #include "retrode3/oscr_md_stage1.h"
 #include "retrode3/oscr_md_compat.h"
 #include "retrode3/read_bus.h"
@@ -94,6 +95,131 @@ void read_rom(Probe const &info, std::size_t size, void *context,
         if (write(context, block, count) != 0)
             throw std::runtime_error("MegaDrive host output rejected bytes");
     }
+}
+
+SaveProfile save_profile(const Probe &info)
+{
+    const mdsave::Geometry &g = info.save;
+    // Never let a possible Sonic3 cartridge fall back to ordinary SRAM.
+    if (info.serial.compare(0, 10, "GM MK-1079") == 0) {
+        if (info.serial == "GM MK-1079 -00" && info.size == 0x200000u &&
+            g.valid && g.kind == mdsave::Kind::Odd8 &&
+            g.start == 0x200001u && g.bytes >= 512u)
+            return SaveProfile::Sonic3Fram;
+        return SaveProfile::Unsupported;
+    }
+    // With no ROM/SRAM overlap the ordinary direct window requires no
+    // write strobe. Header geometry alone never authorizes a mapper write.
+    if (g.valid && info.size <= 0x200000u)
+        return SaveProfile::DirectSram;
+    return SaveProfile::Unsupported;
+}
+
+std::uint32_t save_size(const Probe &info)
+{
+    const SaveProfile profile = save_profile(info);
+    if (profile == SaveProfile::Sonic3Fram)
+        return 512u; // FM1208S: 4 kbit; any larger window is a mirror.
+    return profile == SaveProfile::DirectSram ? info.save.bytes : 0u;
+}
+
+bool same_cartridge(const Probe &a, const Probe &b)
+{
+    return a.size == b.size && a.checksum == b.checksum &&
+        a.title == b.title && a.serial == b.serial && a.region == b.region &&
+        a.save.kind == b.save.kind && a.save.advertised == b.save.advertised &&
+        a.save.valid == b.save.valid && a.save.start == b.save.start &&
+        a.save.end == b.save.end && a.save.bytes == b.save.bytes;
+}
+
+namespace {
+struct IdentityCrc {
+    const retrode3_host_io_v1 *io;
+    std::uint32_t crc;
+};
+int crc_bytes(void *opaque, const void *data, std::size_t count)
+{
+    IdentityCrc &ctx = *static_cast<IdentityCrc *>(opaque);
+    const unsigned char *p = static_cast<const unsigned char *>(data);
+    for (std::size_t i = 0; i < count; ++i) {
+        ctx.crc ^= p[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            ctx.crc = (ctx.crc >> 1) ^ ((ctx.crc & 1u) ? 0xedb88320u : 0u);
+    }
+    return 0;
+}
+int crc_cancel(void *opaque)
+{
+    IdentityCrc &ctx = *static_cast<IdentityCrc *>(opaque);
+    return ctx.io->cancelled(ctx.io->context);
+}
+bool fram_mode()
+{
+    std::uint8_t mode = 0xffu;
+    if (md_read(0, &mode, 1, MD_MODE_ENSRAM) != 1 || mode > 1u)
+        throw std::runtime_error("cannot read MegaDrive FRAM mode");
+    return mode != 0;
+}
+void fram_latch(bool enable)
+{
+    // Existing kernel's dedicated TIME-only pulse, never MD_MODE_TIME
+    // (the latter drives WE and can damage Sonic3 save data).
+    if (md_enablefram(enable ? 1 : 0) != 1 || fram_mode() != enable)
+        throw std::runtime_error("MegaDrive FRAM latch or mode readback failed");
+}
+}
+
+void verify_fram_identity(const Probe &info, const retrode3_host_io_v1 *io)
+{
+    if (save_profile(info) != SaveProfile::Sonic3Fram || !io || !io->cancelled ||
+        fram_mode())
+        throw std::runtime_error("invalid Sonic3 FRAM identity or stale latch");
+    IdentityCrc ctx = {io, 0xffffffffu};
+    read_rom(info, info.size, &ctx, crc_bytes, crc_cancel);
+    const std::uint32_t crc = ~ctx.crc;
+    // Retail EU, US and Japan/Korea ROMs, MAME / No-Intro identities.
+    if (crc != 0x6a632503u && crc != 0x9bc192ceu && crc != 0xf4951d1fu)
+        throw std::runtime_error("Sonic3 FRAM ROM identity not approved");
+    if (io->cancelled(io->context) || !same_cartridge(info, probe()))
+        throw std::runtime_error("cancelled or cartridge changed before FRAM enable");
+}
+
+void read_save(const Probe &info, const retrode3_host_io_v1 *io)
+{
+    const SaveProfile profile = save_profile(info);
+    if (profile == SaveProfile::Unsupported || !io || !io->cancelled || !io->write ||
+        io->abi_version != RETRODE3_CORE_OPERATION_ABI_V1 ||
+        io->struct_size < sizeof(*io))
+        throw std::runtime_error("unsupported MegaDrive save or host IO");
+    if (io->cancelled(io->context))
+        throw std::runtime_error("cancelled");
+    if (fram_mode())
+        throw std::runtime_error("stale MegaDrive FRAM mode; remove cartridge and reinsert");
+    const bool fram = profile == SaveProfile::Sonic3Fram;
+    const unsigned type = info.save.kind == mdsave::Kind::Odd8 ? 1u :
+        info.save.kind == mdsave::Kind::Even8 ? 2u : 3u;
+    const std::uint32_t words = save_size(info) / (type == 3u ? 2u : 1u);
+    // Keep the upstream-generated lane extraction. Pulse10 word reads are
+    // essential in FRAM mode: the kernel uses one CE cycle per odd byte.
+    // The MD_ROM x16 fast path must not be used for FRAM.
+    try {
+        if (fram) fram_latch(true);
+        OSCR::Cores::MegaDrive::readPackedSram(0x100000u, words,
+            static_cast<std::uint8_t>(type), io);
+    } catch (...) {
+        if (fram) {
+            // Even a failed enable may have started a latch pulse. The
+            // kernel's per-open presence check rejects cleanup after removal.
+            try { fram_latch(false); }
+            catch (...) { throw std::runtime_error("FRAM read failed and latch cleanup failed; remove cartridge"); }
+        }
+        throw;
+    }
+    if (fram) fram_latch(false);
+    if (io->cancelled(io->context))
+        throw std::runtime_error("cancelled");
+    if (!same_cartridge(info, probe()))
+        throw std::runtime_error("MegaDrive cartridge changed during save read");
 }
 
 void close_slot()

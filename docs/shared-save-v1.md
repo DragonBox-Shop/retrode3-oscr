@@ -1,8 +1,8 @@
 # Shared cartridge save support: first read-only contract
 
-Status: ABI and shared CLI read_save host implemented. Only the native
-mock fixture exports save operations; no production core or Web save
-control is enabled. ROM and Flash contracts remain unchanged.
+Status: shared CLI read_save host and production MegaDrive save export.
+Web read_save integration is implemented separately. Direct SRAM and
+identified Sonic3 FRAM await physical tests; no Save writes are exposed.
 
 ## Common host
 
@@ -28,10 +28,17 @@ package and shared CLI.
 * MegaDrive: existing mdsave header geometry and packed odd/even or
   both-byte layouts. Generated first pass of pinned readSram now uses
   exact word count, bounded last block, packed host output and cancel.
-  Offline tests cover odd/even/both, short tails and bounds. Still no
-  runtime export: ordinary SRAM mapping and Sonic3 FRAM mode differ in
-  the kernel; review safe enable/disable, bus protection, cartridge
-  identity and removal before wiring the generated reader to hardware.
+  Direct SRAM with no ROM overlap uses no mapper writes; overlapping
+  ROM/SRAM windows are not yet supported (separate register review).
+  Sonic3 retail EU/US/JP-KR ROM identities 6A632503/9BC192CE/F4951D1F
+  (MAME/No-Intro) use the existing MD_MODE_ENSRAM TIME-only latch and
+  Pulse10 reads of the 512-byte FM1208S. Never use MD_MODE_TIME for FRAM.
+  The full ROM CRC is checked once per save job, before any latch pulse;
+  header identity and kernel per-open cartridge epoch are checked across
+  both passes. Always restore the latch. Requires updated kernel develop
+  with MD mode5 status-only reads and presence checks. Do not remove a
+  cartridge during save reads; polling cannot prove sub-poll hotplug.
+  Both paths are software-tested, not yet hardware-qualified.
 * SNES: ordinary LoROM/HiROM SRAM first, use pinned upstream geometry
   and bank read routines. Enhanced chips are separate cases.
 * NES: StarTropics / MMC6 (mapper 4.1), known 256 KiB PRG / 256 KiB
@@ -41,8 +48,8 @@ package and shared CLI.
   Existing MMC1 and other battery restrictions remain unchanged.
 
 Write Save is a later separately reviewed extension. Do not expose a
-write callback in this read-only ABI. EEPROM, FRAM and special mappers
-are not silently treated as SRAM. When write support is added, require
+write callback in this read-only ABI. EEPROM and special mappers are
+not silently treated as SRAM. FRAM has a distinct save kind. When write support is added, require
 exact compatible cartridge/geometry, backup, readback comparison and
 explicit failure on incomplete writes. No change to master until
 hardware tests pass.

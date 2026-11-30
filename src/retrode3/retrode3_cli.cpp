@@ -1612,6 +1612,7 @@ void read_save(retrode3::NdjsonProtocol &stream, const retrode3::WebCommand &cmd
     const retrode3::JsonV3 schema = capability_schema_v3(module);
     const retrode3_selection_v3 selection = typed_selection_v3(cmd, schema.at("schema_id").text());
     std::vector<unsigned char> first;
+    uint32_t save_kind = RETRODE3_SAVE_NONE_V1;
     {
         retrode3::HardwareScopeV1 hardware(schema, slot, "read");
         retrode3_save_plan_v1 plan = {};
@@ -1624,6 +1625,7 @@ void read_save(retrode3::NdjsonProtocol &stream, const retrode3::WebCommand &cmd
             throw std::runtime_error(error[0] ? safe_cstr(error, sizeof(error)) : "save plan rejected");
         if (!retrode3_save_plan_valid_v1(&plan))
             throw std::runtime_error("invalid save plan");
+        save_kind = plan.kind;
         for (unsigned pass = 1; pass <= 2; ++pass) {
             SaveSink sink = {stream, cmd.request_id, {}, plan.size_bytes, pass, 0, ""};
             sink.bytes.reserve(plan.size_bytes);
@@ -1685,7 +1687,9 @@ void read_save(retrode3::NdjsonProtocol &stream, const retrode3::WebCommand &cmd
     char hex[9];
     std::snprintf(hex, sizeof(hex), "%08X", ~crc);
     stream.emit(prefix("result", cmd.request_id) + ",\"ok\":true,\"system\":" +
-        retrode3::NdjsonProtocol::quote(cmd.core) + ",\"save_kind\":\"sram\",\"bytes_written\":" +
+        retrode3::NdjsonProtocol::quote(cmd.core) + ",\"save_kind\":" +
+        retrode3::NdjsonProtocol::quote(save_kind == RETRODE3_SAVE_FRAM_V1 ? "fram" : "sram") +
+        ",\"bytes_written\":" +
         std::to_string(first.size()) + ",\"crc32\":" + retrode3::NdjsonProtocol::quote(hex) +
         ",\"output\":" + retrode3::NdjsonProtocol::quote(output) +
         ",\"save_verification\":{\"method\":\"repeat_read\",\"matched\":true,\"passes\":2}}");

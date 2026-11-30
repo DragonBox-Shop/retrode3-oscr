@@ -34,6 +34,7 @@ inline Geometry parse(const unsigned char *h, std::size_t size) {
     g.start=big32(h+0x1b4); g.end=big32(h+0x1b8);
     if (type==0xf840u) {g.kind=Kind::ParallelEeprom; return g;}
     if (type==0xf820u) g.kind = (g.start&1u) ? Kind::Odd8 : Kind::Even8;
+    else if (type==0xf020u) g.kind = Kind::Even8;
     else if (type==0xe020u) g.kind=Kind::Both16;
     else {g.kind=Kind::Unsupported; return g;}
     // Explicitly recognize only canonical 0x200000-0x20ffff.

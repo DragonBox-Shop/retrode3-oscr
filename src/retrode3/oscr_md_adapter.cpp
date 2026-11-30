@@ -1,10 +1,11 @@
 // The genuine pinned upstream OSCR MegaDrive readWord/name helpers are
 // linked from generated code. This adapter only binds the safe linear
 // read-only stage-1 reader to the SHARED host operation ABI. No per-core
-// JSON, filesystem output, CRC32, progress, mapper writes or save support.
+// filesystem output or progress. Save operations use the shared host ABI.
 #include "retrode3/core_descriptor_v1.h"
 #include "retrode3/core_operations_v1.h"
 #include "retrode3/core_operations_v3.h"
+#include "retrode3/core_save_v1.h"
 #include "retrode3/json_v3.h"
 #include "retrode3/oscr_md_stage1.h"
 
@@ -117,6 +118,9 @@ int fast_probe_json_v3(char *out, size_t capacity, char *err, size_t cap)
         retrode3::mdstage1::Probe info = retrode3::mdstage1::probe();
         char checksum[9] = {};
         std::snprintf(checksum, sizeof(checksum), "%04X", info.checksum);
+        const auto save_profile = retrode3::mdstage1::save_profile(info);
+        const bool fram = save_profile == retrode3::mdstage1::SaveProfile::Sonic3Fram;
+        const bool save_supported = save_profile != retrode3::mdstage1::SaveProfile::Unsupported;
         std::string json = std::string("{\"identification_status\":\"unknown\",") +
             "\"ambiguity\":\"none\",\"selection_required\":false," +
             "\"candidate_lookup\":\"cartridge_header_only\",\"system_detected\":true,\"candidates\":[]," +
@@ -129,13 +133,15 @@ int fast_probe_json_v3(char *out, size_t capacity, char *err, size_t cap)
             ",\"serial\":" + retrode3::json_quote_v3(info.serial) +
             ",\"checksum\":" + retrode3::json_quote_v3(checksum) +
             ",\"save\":{\"detected\":" + (info.save.advertised ? "true" : "false") +
-            ",\"kind\":" + retrode3::json_quote_v3(retrode3::mdsave::name(info.save.kind)) +
+            ",\"kind\":" + retrode3::json_quote_v3(fram ? "fram_odd8" : retrode3::mdsave::name(info.save.kind)) +
             ",\"geometry_valid\":" + (info.save.valid ? "true" : "false") +
             ",\"start_address\":" + std::to_string(info.save.start) +
             ",\"end_address\":" + std::to_string(info.save.end) +
-            ",\"size_bytes\":" + std::to_string(info.save.bytes) +
-            ",\"read_supported\":false,\"write_supported\":false," +
-            "\"reason\":\"SRAM bus operations pending hardware validation\"}}";
+            ",\"size_bytes\":" + std::to_string(fram ? retrode3::mdstage1::save_size(info) : info.save.bytes) +
+            ",\"read_supported\":" + (save_supported ? "true" : "false") +
+            ",\"write_supported\":false,\"reason\":" + retrode3::json_quote_v3(
+                save_supported ? (fram ? "Sonic3 FRAM: ROM identity checked before latch; hardware test pending" :
+                "Direct SRAM, no mapper writes") : "Unsupported or overlapping save mapping") + "}}";
         if (!out || json.size() + 1 > capacity)
             return fail(err, cap, "MegaDrive v3 probe buffer too small");
         std::memcpy(out, json.c_str(), json.size() + 1);
@@ -254,8 +260,71 @@ int read_rom_v3(const retrode3_selection_v3 *choice,
     catch (...) { return fail(err, cap, "unknown MegaDrive v3 read error"); }
 }
 
+// Plan/read belong to one OpenCore session. Re-probe the same geometry
+// before and after each pass; never accept an override as save geometry.
+retrode3::mdstage1::Probe save_identity = {};
+bool save_planned = false;
+bool fram_identified = false;
+
+int plan_save(const retrode3_selection_v3 *choice, retrode3_save_plan_v1 *plan,
+              char *err, size_t cap)
+{
+    save_planned = false;
+    fram_identified = false;
+    try {
+        if (!plan || plan->struct_size != sizeof(*plan))
+            return fail(err, cap, "invalid MegaDrive save plan ABI");
+        const auto info = retrode3::mdstage1::probe();
+        if (checked_selection_v3(choice, info) != info.size ||
+            choice->mode == RETRODE3_SELECT_OVERRIDE_V3)
+            return fail(err, cap, "MegaDrive saves require detected geometry");
+        const auto profile = retrode3::mdstage1::save_profile(info);
+        if (profile == retrode3::mdstage1::SaveProfile::Unsupported)
+            return fail(err, cap, "unsupported MegaDrive save mapping");
+        plan->kind = profile == retrode3::mdstage1::SaveProfile::Sonic3Fram ?
+            RETRODE3_SAVE_FRAM_V1 : RETRODE3_SAVE_SRAM_V1;
+        plan->size_bytes = retrode3::mdstage1::save_size(info);
+        save_identity = info;
+        save_planned = true;
+        return 0;
+    } catch (const std::exception &e) { return fail(err, cap, e.what()); }
+    catch (...) { return fail(err, cap, "unknown MegaDrive save plan error"); }
+}
+
+int read_save(const retrode3_selection_v3 *choice, const retrode3_save_plan_v1 *plan,
+              const retrode3_host_io_v1 *io, char *err, size_t cap)
+{
+    try {
+        if (!save_planned || !retrode3_save_plan_valid_v1(plan) || !io ||
+            io->abi_version != RETRODE3_CORE_OPERATION_ABI_V1 ||
+            io->struct_size < sizeof(*io) || !io->cancelled || !io->write)
+            return fail(err, cap, "invalid MegaDrive save session");
+        if (io->cancelled(io->context)) return fail(err, cap, "cancelled");
+        const auto info = retrode3::mdstage1::probe();
+        if (!retrode3::mdstage1::same_cartridge(save_identity, info) ||
+            checked_selection_v3(choice, info) != info.size ||
+            choice->mode == RETRODE3_SELECT_OVERRIDE_V3)
+            return fail(err, cap, "MegaDrive cartridge/selection changed");
+        const auto profile = retrode3::mdstage1::save_profile(info);
+        const bool fram = profile == retrode3::mdstage1::SaveProfile::Sonic3Fram;
+        if (profile == retrode3::mdstage1::SaveProfile::Unsupported ||
+            plan->kind != (fram ? RETRODE3_SAVE_FRAM_V1 : RETRODE3_SAVE_SRAM_V1) ||
+            plan->size_bytes != retrode3::mdstage1::save_size(info))
+            return fail(err, cap, "MegaDrive save plan changed");
+        if (fram && !fram_identified) {
+            retrode3::mdstage1::verify_fram_identity(info, io);
+            fram_identified = true;
+        }
+        retrode3::mdstage1::read_save(info, io);
+        return 0;
+    } catch (const std::exception &e) { return fail(err, cap, e.what()); }
+    catch (...) { return fail(err, cap, "unknown MegaDrive save read error"); }
+}
+
 void release()
 {
+    save_planned = false;
+    fram_identified = false;
     retrode3::mdstage1::close_slot();
 }
 } // namespace
@@ -292,4 +361,12 @@ extern "C" const retrode3_core_operations_v3 *retrode3_core_get_operations_v3(vo
         capabilities_json_v3, fast_probe_json_v3, plan_read_v3, read_rom_v3
     };
     return &operations;
+}
+
+extern "C" const retrode3_core_save_operations_v1 *retrode3_core_get_save_operations_v1(void)
+{
+    static const retrode3_core_save_operations_v1 ops = {
+        RETRODE3_CORE_SAVE_ABI_V1, sizeof(ops), plan_save, read_save
+    };
+    return &ops;
 }

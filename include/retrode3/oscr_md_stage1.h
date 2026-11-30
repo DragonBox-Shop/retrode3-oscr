@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <string>
 #include "retrode3/oscr_md_save.h"
+#include "retrode3/core_save_v1.h"
 
 namespace retrode3 {
 namespace mdstage1 {
@@ -31,6 +32,15 @@ Probe probe();
 // block reader. The caller owns output storage, CRC32, progress and cancel.
 void read_rom(Probe const &info, std::size_t size, void *context,
               WriteFn write, CancelledFn cancelled);
+
+// Read-only Save profiles. Direct SRAM never performs a control write;
+// the Sonic3 FRAM path requires a known ROM CRC before its TIME-only latch.
+enum class SaveProfile { Unsupported, DirectSram, Sonic3Fram };
+SaveProfile save_profile(const Probe &info);
+std::uint32_t save_size(const Probe &info);
+bool same_cartridge(const Probe &a, const Probe &b);
+void verify_fram_identity(const Probe &info, const retrode3_host_io_v1 *io);
+void read_save(const Probe &info, const retrode3_host_io_v1 *io);
 
 // Always close the physical MegaDrive slot after an operation.
 void close_slot();
