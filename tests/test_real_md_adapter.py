@@ -62,7 +62,7 @@ class TestRealMdAdapter(unittest.TestCase):
         self.assertTrue(cores[0]["enabled"])
         self.assertTrue(cores[0]["usable"])
         self.assertEqual(cores[0]["status"], "ready")
-        self.assertEqual(cores[0]["actions"], ["probe", "read_rom", "read_save"])
+        self.assertEqual(cores[0]["actions"], ["probe", "read_rom", "read_save", "write_save"])
         self.assertEqual(events[2]["event"], "capabilities")
         self.assertFalse(events[2]["write_operations"])
         schema = events[2]["selection_schema"]
@@ -134,7 +134,7 @@ class TestRealMdAdapter(unittest.TestCase):
             self.assertEqual(save["size_bytes"], size)
             self.assertEqual(save["geometry_valid"], valid)
             self.assertEqual(save["read_supported"], valid)
-            self.assertFalse(save["write_supported"])
+            self.assertEqual(save["write_supported"], valid)
         rc, events, errors = self.host([
             {"command":"probe", "core":"md", "request_id":"none"}
         ])
@@ -226,6 +226,76 @@ class TestRealMdAdapter(unittest.TestCase):
                     self.assertEqual(handle.read().splitlines(),["fram-enable","fram-disable"])
             else:
                 self.assertFalse(os.path.exists(trace))
+
+    def test_restore_sram_backup_before_write_and_verify(self):
+        self.enable()
+        for kind, size, lane in (("odd",8192,1), ("even",8192,0), ("both",65536,None)):
+            env = os.environ.copy()
+            env["RETRODE_MOCK_MD_SAVE"] = kind
+            env["RETRODE_MOCK_MD_ROM_MIB"] = "4"
+            source = os.path.join(self.temp.name, kind + "-new.srm")
+            backup = os.path.join(self.temp.name, kind + "-backup.srm")
+            trace = os.path.join(self.temp.name, kind + "-restore.trace")
+            env["RETRODE_MOCK_MD_TRACE"] = trace
+            env["RETRODE_MOCK_MD_REQUIRE_BACKUP"] = backup
+            data = bytes((i * 19 + 7) & 255 for i in range(size))
+            with io.open(source, "wb") as handle:
+                handle.write(data)
+            rc, events, errors = self.host([{"command":"write_save", "core":"md",
+                "request_id":"restore", "source":source, "output":backup}], env=env)
+            self.assertEqual(rc, 0, errors)
+            self.assertEqual(events[-1]["event"], "result", events)
+            self.assertEqual(events[-1]["save_verification"],
+                {"method":"source_compare", "matched":True, "passes":2})
+            self.assertEqual(events[-1]["crc32"], "%08X" % (zlib.crc32(data) & 0xffffffff))
+            expected = bytes(((offset * 13 + (offset >> 8) + 0x31) & 255)
+                for offset in (range(size) if lane is None else range(lane, size*2, 2)))
+            with io.open(backup, "rb") as handle:
+                self.assertEqual(handle.read(), expected)
+            with io.open(trace, "r") as handle:
+                self.assertEqual(handle.read().splitlines(),
+                    ["sram-enable","sram-disable"] * 2 +
+                    ["sram-enable","sram-write","sram-disable"] +
+                    ["sram-enable","sram-disable"] * 2)
+
+    def test_restore_errors_never_overwrite_backup_or_accept_unverified_write(self):
+        self.enable()
+        for failure, kind, size, expect_backup, expect_write in (
+                ("wrong-size","odd",8191,False,False),
+                ("fram","fram",512,False,False),
+                ("existing","odd",8192,True,False),
+                ("RETRODE_MOCK_MD_LATCH_IGNORED","odd",8192,False,False),
+                ("RETRODE_MOCK_MD_WRITE_FAIL","odd",8192,True,True),
+                ("RETRODE_MOCK_MD_WRITE_IGNORED","odd",8192,True,True)):
+            env = os.environ.copy()
+            env["RETRODE_MOCK_MD_SAVE"] = kind
+            env["RETRODE_MOCK_MD_ROM_MIB"] = "4"
+            if failure.startswith("RETRODE_"):
+                env[failure] = "1"
+            source = os.path.join(self.temp.name, failure + "-source.srm")
+            backup = os.path.join(self.temp.name, failure + "-backup.srm")
+            trace = os.path.join(self.temp.name, failure + ".trace")
+            env["RETRODE_MOCK_MD_TRACE"] = trace
+            with io.open(source, "wb") as handle:
+                handle.write(b"\\x5a" * size)
+            if failure == "existing":
+                with io.open(backup, "wb") as handle:
+                    handle.write(b"existing")
+            rc, events, errors = self.host([{"command":"write_save", "core":"md",
+                "request_id":"restore", "source":source, "output":backup}], env=env)
+            self.assertEqual(rc, 0, errors)
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertEqual(os.path.exists(backup), expect_backup)
+            lines = []
+            if os.path.exists(trace):
+                with io.open(trace, "r") as handle:
+                    lines = handle.read().splitlines()
+            self.assertEqual("sram-write" in lines, expect_write)
+            if expect_write:
+                self.assertEqual(lines[-1], "sram-disable")
+            if failure == "existing":
+                with io.open(backup, "rb") as handle:
+                    self.assertEqual(handle.read(), b"existing")
 
     def test_v3_layout_and_validated_smaller_override(self):
         self.enable()

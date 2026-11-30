@@ -1,5 +1,5 @@
 // Synthetic Retrode3 MD kernel ABI for the original upstream C++ word reader.
-// No save-memory writes or real hardware access. Ordinary SRAM and FRAM
+// Save memory is synthetic only; no real hardware access. Ordinary SRAM and FRAM
 // latches are modeled separately, with optional trace and injected errors.
 #include "retrode3-lib.h"
 #include <cstdint>
@@ -9,6 +9,8 @@
 
 namespace {
 unsigned char rom[4194304];
+unsigned char sram[65536];
+bool wrote_sram = false;
 unsigned rom_size = 524288;
 bool initialized = false;
 bool fram_active = false;
@@ -24,6 +26,8 @@ void init()
     initialized = true;
     for (unsigned i = 0; i < sizeof(rom); ++i)
         rom[i] = static_cast<unsigned char>((i * 7u + (i >> 8)) & 255u);
+    for (unsigned i = 0; i < sizeof(sram); ++i)
+        sram[i] = static_cast<unsigned char>((i * 13u + (i >> 8) + 0x31u) & 255u);
     std::memcpy(rom + 0x100, "SEGA", 4);
     std::memset(rom + 0x150, ' ', 48);
     std::memcpy(rom + 0x150, "MOCK MEGADRIVE CART", 19);
@@ -109,7 +113,7 @@ extern "C" int md_read(std::uint32_t addr, void *buffer, std::uint32_t count, in
         unsigned char *p = static_cast<unsigned char *>(buffer);
         for (unsigned i = 0; i < count; ++i) {
             const unsigned offset = addr + i - 0x200000u;
-            p[i] = static_cast<unsigned char>((offset * 13u + (offset >> 8) + 0x31u) & 255u);
+            p[i] = sram[offset];
         }
         return static_cast<int>(count);
     }
@@ -128,6 +132,30 @@ extern "C" int md_enablefram(int enable)
 extern "C" int md_write(std::uint32_t addr, void *buffer, std::uint32_t count, int mode)
 {
     init();
+    if (mode == MD_MODE_SRAM_WRITE) {
+        if (!sram_active || fram_active || fram_fixture || addr < 0x200000u ||
+            addr >= 0x210000u || (count != 1 && count != 2) ||
+            (count == 2 && (addr & 1u)) || count > 0x210000u - addr)
+            return -1;
+        const char *kind = std::getenv("RETRODE_MOCK_MD_SAVE");
+        if (!kind || (std::strcmp(kind,"odd")==0 && (count != 1 || !(addr & 1u))) ||
+            (std::strcmp(kind,"even")==0 && (count != 1 || (addr & 1u))) ||
+            (std::strcmp(kind,"both")==0 && count != 2)) return -1;
+        if (!wrote_sram) {
+            const char *backup = std::getenv("RETRODE_MOCK_MD_REQUIRE_BACKUP");
+            if (backup) {
+                std::FILE *f = std::fopen(backup, "rb");
+                if (!f) return -1;
+                std::fclose(f);
+            }
+            trace("sram-write");
+            wrote_sram = true;
+        }
+        if (std::getenv("RETRODE_MOCK_MD_WRITE_FAIL")) return -1;
+        if (!std::getenv("RETRODE_MOCK_MD_WRITE_IGNORED"))
+            std::memcpy(sram + addr - 0x200000u, buffer, count);
+        return static_cast<int>(count);
+    }
     if (mode != MD_MODE_SRAM_LATCH || addr != 0xa130f1u || count != 1 ||
         fram_fixture || fram_active || std::getenv("RETRODE_MOCK_MD_NO_SRAM_LATCH"))
         return -1;

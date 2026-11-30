@@ -228,3 +228,13 @@ and cancellation. No live write callback or save-restore feature is enabled
 by this generator change. The kernel write transport, durable backup,
 cartridge identity and readback verification must precede exposure in the
 normal CLI/Web flow. FRAM restore is excluded pending physical FRAM tests.
+
+The shared CLI now accepts explicit NDJSON write_save with source and output
+(the latter is the original backup). It requires ordinary SRAM and exact
+packed source size, reads twice under the same bus lock and hardware scope,
+publishes the backup without overwrite and syncs file and directory before
+any write callback, then compares two complete readbacks with the source.
+Kernel 109318cf or newer supplies bounded mode 8 (same-open latch required).
+FRAM/EEPROM restore remains unsupported. Mock tests check every lane,
+backup-before-write ordering, bad sizes, ignored latch and ignored/failed
+write. Physical write acceptance is still pending.
