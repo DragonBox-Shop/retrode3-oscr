@@ -1,17 +1,16 @@
 # Shared cartridge save support: first read-only contract
 
-Status: ABI foundation only. No core exports the save operations yet,
-no CLI command is accepted or advertised, and no new hardware access
-is enabled. ROM and Flash contracts remain unchanged.
+Status: ABI and shared CLI read_save host implemented. Only the native
+mock fixture exports save operations; no production core or Web save
+control is enabled. ROM and Flash contracts remain unchanged.
 
 ## Common host
 
 Use the optional core_save_v1.h ABI with the existing v3 cartridge
 selection, common hardware scope, bus lock and host IO callbacks.
-A future read_save command will ask the core for an approved exact
-save plan and stream precisely that many packed bytes to a temporary
-file. Only publish after successful completion, exact size and
-repeat-read comparison. Report CRC32, byte count and whether the two
+The read_save command asks the core for an approved exact save plan,
+reads precisely that many packed bytes twice into bounded buffers and
+publishes a temporary file only after exact size and repeat-read comparison. Report CRC32, byte count and whether the two
 reads agreed; never label a save as database-verified. No overwrite
 of an existing save by default. Keep the device session from plan
 through both reads; abort on removal, cancellation, short I/O or

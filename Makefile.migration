@@ -202,7 +202,7 @@ stage-nes-module: native-nes-module
 REGISTRY_CLI_SOURCES = src/retrode3/retrode3_cli.cpp src/retrode3/ndjson_protocol.cpp
 REGISTRY_CLI_HEADERS = include/retrode3/core_descriptor_v1.h \
 	include/retrode3/core_operations_v1.h include/retrode3/core_operations_v2.h \
-	include/retrode3/core_operations_v3.h include/retrode3/core_flash_v1.h \
+	include/retrode3/core_operations_v3.h include/retrode3/core_flash_v1.h include/retrode3/core_save_v1.h \
 	include/retrode3/json_v3.h include/retrode3/ndjson_protocol.h \
 	include/retrode3/hardware_scope_v1.h
 
@@ -319,12 +319,12 @@ test-release-stage: stage-retrode3-runtime
 # Generic hardware-free ABI v3: selection, title/layout ambiguity, safety.
 # Keep this test target in CI even when no real cartridge fixture is available.
 .PHONY: test-generic-selection-v3
-test-generic-selection-v3: native-core-registry
+test-generic-selection-v3: native-core-registry build/migration/retrode3-cli-mock
 	$(CXX) $(NATIVE_CXXFLAGS) $(NATIVE_INCLUDES) -DRETRODE3_TESTING \
 		tests/hardware_scope_v1_test.cpp -o build/migration/hardware_scope_v1_test
 	./build/migration/hardware_scope_v1_test
 	$(CXX) $(NATIVE_CXXFLAGS) -fPIC -shared -Wl,-z,defs $(NATIVE_INCLUDES) \
-		tests/mock_core_v3.cpp -o build/migration/mock-core-v3.so
+		-DRETRODE3_TEST_SAVE_FIXTURE tests/mock_core_v3.cpp -o build/migration/mock-core-v3.so
 	python3 -m unittest discover -s tests -p 'test_generic_selection_v3.py' -v
 
 # Experimental Flash ABI: independent host-owned progress and verify checks.

@@ -2,6 +2,7 @@
 #include "retrode3/core_descriptor_v1.h"
 #include "retrode3/core_operations_v1.h"
 #include "retrode3/core_operations_v3.h"
+#include "retrode3/core_save_v1.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -206,3 +207,41 @@ extern "C" const retrode3_core_operations_v3 *retrode3_core_get_operations_v3(vo
     };
     return &ops;
 }
+
+#ifdef RETRODE3_TEST_SAVE_FIXTURE
+namespace {
+unsigned save_pass;
+int plan_save(const retrode3_selection_v3 *choice, retrode3_save_plan_v1 *p,
+              char *err, size_t n) {
+    if (!valid(choice, err, n) || !p || p->struct_size != sizeof(*p))
+        return -1;
+    if (std::string(scenario()) == "save-blocked") return fail(err, n, "save not approved");
+    p->kind = RETRODE3_SAVE_SRAM_V1;
+    p->size_bytes = std::string(scenario()) == "save-oversize" ?
+        RETRODE3_SAVE_MAX_BYTES_V1 + 1u : 1024u;
+    save_pass = 0;
+    return 0;
+}
+int read_save_fixture(const retrode3_selection_v3 *choice, const retrode3_save_plan_v1 *p,
+              const retrode3_host_io_v1 *io, char *err, size_t n) {
+    if (!valid(choice, err, n) || !retrode3_save_plan_valid_v1(p) || p->size_bytes != 1024u)
+        return -1;
+    ++save_pass;
+    const std::string s(scenario());
+    unsigned char data[128];
+    std::memset(data, s == "save-mismatch" && save_pass == 2 ? 0x43 : 0x42, sizeof(data));
+    const unsigned chunks = s == "save-short" ? 7u : s == "save-long" ? 9u : 8u;
+    for (unsigned i = 0; i < chunks; ++i) {
+        if (io->cancelled(io->context)) return fail(err, n, "cancelled");
+        if (io->write(io->context, data, sizeof(data))) return fail(err, n, "sink failed");
+    }
+    return 0;
+}
+}
+extern "C" const retrode3_core_save_operations_v1 *retrode3_core_get_save_operations_v1(void) {
+    static const retrode3_core_save_operations_v1 ops = {
+        RETRODE3_CORE_SAVE_ABI_V1, sizeof(ops), plan_save, read_save_fixture
+    };
+    return &ops;
+}
+#endif

@@ -7,6 +7,7 @@
 #include "retrode3/core_operations_v2.h"
 #include "retrode3/core_operations_v3.h"
 #include "retrode3/core_flash_v1.h"
+#include "retrode3/core_save_v1.h"
 #include "retrode3/json_v3.h"
 #include "retrode3/hardware_scope_v1.h"
 #include "retrode3/ndjson_protocol.h"
@@ -45,6 +46,7 @@ struct Core {
     bool has_v3;
     bool probe_without_sense;
     bool has_flash;
+    bool has_save;
 };
 
 bool is_slug(std::string const &s)
@@ -138,7 +140,7 @@ Core load_manifest(std::string const &path, std::string const &expected_id)
     }
     if (input.bad()) throw std::runtime_error("core manifest read failed");
     Core c = {fields["id"], fields["name"], fields["version"],
-              fields["slot"], "disabled", false, false, false, false, false, false, false};
+              fields["slot"], "disabled", false, false, false, false, false, false, false, false};
     if (fields.size() != 4 || c.id != expected_id || !is_slug(c.id) ||
         !is_slug(c.slot) || !valid_text(c.name, 128) ||
         !valid_text(c.version, 64))
@@ -179,7 +181,7 @@ bool valid_operations(const retrode3_core_operations_v1 *api)
 // -1 = invalid, 0 = valid metadata only, 1 = runnable operation ABI.
 int compatible(std::string const &file, Core const &core,
                bool &can_read_rom, bool &has_v2, bool &has_v3,
-               bool &probe_without_sense, bool &has_flash)
+               bool &probe_without_sense, bool &has_flash, bool &has_save)
 {
     void *handle = ::dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!handle) { note(core.id, "module load failed"); return -1; }
@@ -273,6 +275,16 @@ int compatible(std::string const &file, Core const &core,
                                     has_flash = true;
                             }
                         }
+                        if (status == 1) {
+                            void *sym = ::dlsym(handle, "retrode3_core_get_save_operations_v1");
+                            if (sym) {
+                                const auto *save = reinterpret_cast<retrode3_core_get_save_operations_v1_fn>(sym)();
+                                if (!has_v3 || !save || save->abi_version != RETRODE3_CORE_SAVE_ABI_V1 ||
+                                    save->struct_size < sizeof(*save) || !save->plan_read || !save->read_save)
+                                    status = -1;
+                                else has_save = true;
+                            }
+                        }
                     } else status = -1;
                 }
             }
@@ -318,7 +330,7 @@ std::vector<Core> discover(std::string const &available,
                 core.status = "invalid_link";
                 note(id, "enablement must be a trusted link to the packaged module");
             } else if (valid) {
-                int result = compatible(base + ".so", core, core.can_read_rom, core.has_v2, core.has_v3, core.probe_without_sense, core.has_flash);
+                int result = compatible(base + ".so", core, core.can_read_rom, core.has_v2, core.has_v3, core.probe_without_sense, core.has_flash, core.has_save);
                 core.usable = (result == 1);
                 core.status = result == 1 ? "ready" :
                     (result == 0 ? "discovered" : "incompatible");
@@ -357,7 +369,7 @@ std::string to_json(std::vector<Core> const &cores,
               + ",\"actions\":" + (c.usable
                     ? (std::string(c.can_read_rom ? "[\"probe\",\"read_rom" : "[\"probe") +
                          (c.has_flash ? "\",\"probe_flash\",\"write_flash\",\"verify_flash\",\"flash_operation\""
-                                      : "\"") + "]")
+                                      : "\"") + (c.has_save ? ",\"read_save\"" : "") + "]")
                     : "[]") + "}";
     }
     return json + "]}";
@@ -442,7 +454,8 @@ struct OpenCore {
     const retrode3_core_operations_v2 *api2;
     const retrode3_core_operations_v3 *api3;
     const retrode3_core_flash_operations_v1 *flash;
-    explicit OpenCore(std::string const &module) : handle(NULL), api(NULL), api2(NULL), api3(NULL), flash(NULL) {
+    const retrode3_core_save_operations_v1 *save;
+    explicit OpenCore(std::string const &module) : handle(NULL), api(NULL), api2(NULL), api3(NULL), flash(NULL), save(NULL) {
         handle = ::dlopen(module.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!handle) throw std::runtime_error("could not load enabled core");
         try {
@@ -485,6 +498,13 @@ struct OpenCore {
                     !flash->identify || !flash->erase_sector ||
                     !flash->program || !flash->readback)
                     throw std::runtime_error("core Flash ABI invalid");
+            }
+            void *ssym = ::dlsym(handle, "retrode3_core_get_save_operations_v1");
+            if (ssym) {
+                save = reinterpret_cast<retrode3_core_get_save_operations_v1_fn>(ssym)();
+                if (!api3 || !save || save->abi_version != RETRODE3_CORE_SAVE_ABI_V1 ||
+                    save->struct_size < sizeof(*save) || !save->plan_read || !save->read_save)
+                    throw std::runtime_error("core Save ABI invalid");
             }
         } catch (...) {
             ::dlclose(handle);
@@ -1059,7 +1079,8 @@ void emit_capabilities_v3(retrode3::NdjsonProtocol &stream,
         + ",\"core\":" + retrode3::NdjsonProtocol::quote(core.id)
         + ",\"slot\":" + retrode3::NdjsonProtocol::quote(core.slot)
         + ",\"enabled\":true,\"usable\":true,\"commands\":[\"probe\",\"read_rom\",\"cancel\",\"get_capabilities\"" +
-          (module.flash ? ",\"probe_flash\",\"write_flash\",\"verify_flash\",\"flash_operation\"" : "") + "]"
+          (module.flash ? ",\"probe_flash\",\"write_flash\",\"verify_flash\",\"flash_operation\"" : "") +
+          (module.save ? ",\"read_save\"" : "") + "]"
         + ",\"write_operations\":" + (module.flash ? "true" : "false")
         + ",\"selection_schema\":"
         + retrode3::stringify_json_v3(schema) + "}");
@@ -1515,6 +1536,155 @@ void read_rom_v3(retrode3::NdjsonProtocol &stream,
 }
 
 
+/* Shared Save host: bounded two-pass read, no write callback or ROM header. */
+struct SaveSink {
+    retrode3::NdjsonProtocol &stream;
+    const std::string &request_id;
+    std::vector<unsigned char> bytes;
+    std::size_t limit;
+    unsigned pass;
+    std::string failure;
+};
+
+int save_cancelled(void *opaque)
+{
+    SaveSink &s = *static_cast<SaveSink *>(opaque);
+    try {
+        s.stream.poll_cancel(s.request_id);
+        return s.stream.cancelled() || !s.failure.empty();
+    } catch (const std::exception &e) {
+        s.failure = e.what();
+        return 1;
+    }
+}
+
+void save_progress(SaveSink &s, unsigned percent)
+{
+    s.stream.emit(prefix("progress", s.request_id)
+        + ",\"phase\":\"read_save\",\"bytes_done\":" + std::to_string(s.bytes.size())
+        + ",\"bytes_total\":" + std::to_string(s.limit)
+        + ",\"read_pass\":" + std::to_string(s.pass)
+        + ",\"read_passes\":2,\"percent\":" + std::to_string(percent) + "}");
+}
+
+int save_bytes(void *opaque, const void *bytes, size_t count)
+{
+    SaveSink &s = *static_cast<SaveSink *>(opaque);
+    try {
+        if (save_cancelled(opaque)) return -1;
+        if ((!bytes && count) || count > s.limit - s.bytes.size()) {
+            s.failure = "core exceeded save size";
+            return -1;
+        }
+        if (count) {
+            const unsigned char *p = static_cast<const unsigned char *>(bytes);
+            s.bytes.insert(s.bytes.end(), p, p + count);
+        }
+        return 0;
+    } catch (const std::exception &e) {
+        s.failure = e.what();
+        return -1;
+    }
+}
+
+void read_save(retrode3::NdjsonProtocol &stream, const retrode3::WebCommand &cmd,
+               OpenCore &module, const std::string &slot)
+{
+    if (!module.save || !module.api3)
+        throw std::runtime_error("core does not support save reading");
+    if (cmd.has_manual || cmd.has_size || !cmd.mapping.empty() ||
+        !cmd.candidate_id.empty() || !cmd.layout_id.empty())
+        throw std::runtime_error("save reads require generic selection");
+    const std::string &output = cmd.output;
+    if (output.empty() || output[0] != '/' || output.size() > 1024 ||
+        output.find("/../") != std::string::npos || output.find("/./") != std::string::npos ||
+        (output.size() >= 3 && output.compare(output.size()-3, 3, "/..") == 0))
+        throw std::runtime_error("invalid absolute save output path");
+    struct stat existing;
+    if (::lstat(output.c_str(), &existing) == 0 || errno != ENOENT)
+        throw std::runtime_error("save output already exists or is inaccessible");
+    const retrode3::JsonV3 schema = capability_schema_v3(module);
+    const retrode3_selection_v3 selection = typed_selection_v3(cmd, schema.at("schema_id").text());
+    std::vector<unsigned char> first;
+    {
+        retrode3::HardwareScopeV1 hardware(schema, slot, "read");
+        retrode3_save_plan_v1 plan = {};
+        plan.struct_size = sizeof(plan);
+        char error[256] = {};
+        stream.reset_cancel();
+        stream.poll_cancel(cmd.request_id);
+        if (stream.cancelled()) throw std::runtime_error("cancelled");
+        if (module.save->plan_read(&selection, &plan, error, sizeof(error)))
+            throw std::runtime_error(error[0] ? safe_cstr(error, sizeof(error)) : "save plan rejected");
+        if (!retrode3_save_plan_valid_v1(&plan))
+            throw std::runtime_error("invalid save plan");
+        for (unsigned pass = 1; pass <= 2; ++pass) {
+            SaveSink sink = {stream, cmd.request_id, {}, plan.size_bytes, pass, ""};
+            sink.bytes.reserve(plan.size_bytes);
+            save_progress(sink, 0);
+            retrode3_host_io_v1 io = {RETRODE3_CORE_OPERATION_ABI_V1, sizeof(io),
+                &sink, save_bytes, save_cancelled};
+            std::memset(error, 0, sizeof(error));
+            const int rc = module.save->read_save(&selection, &plan, &io, error, sizeof(error));
+            if (save_cancelled(&sink) || rc || sink.bytes.size() != plan.size_bytes)
+                throw std::runtime_error(!sink.failure.empty() ? sink.failure :
+                    stream.cancelled() ? "cancelled" :
+                    error[0] ? safe_cstr(error, sizeof(error)) : "incomplete save read");
+            if (pass == 1) first.swap(sink.bytes);
+            else if (first != sink.bytes)
+                throw std::runtime_error("save readback mismatch between passes");
+            // First pass moved its buffer into first; report actual full count.
+            stream.emit(prefix("progress", cmd.request_id)
+                + ",\"phase\":\"read_save\",\"bytes_done\":" + std::to_string(plan.size_bytes)
+                + ",\"bytes_total\":" + std::to_string(plan.size_bytes)
+                + ",\"read_pass\":" + std::to_string(pass)
+                + ",\"read_passes\":2,\"percent\":100}");
+        }
+    }
+    stream.poll_cancel(cmd.request_id);
+    if (stream.cancelled()) throw std::runtime_error("cancelled");
+    std::string pattern = output + ".partial-XXXXXX";
+    std::vector<char> temp(pattern.begin(), pattern.end());
+    temp.push_back('\0');
+    int fd = ::mkstemp(temp.data());
+    if (fd < 0) throw std::runtime_error("cannot create temporary save");
+    try {
+        std::size_t done = 0;
+        while (done < first.size()) {
+            ssize_t n = ::write(fd, first.data() + done, first.size() - done);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) throw std::runtime_error("save output write failed");
+            done += static_cast<std::size_t>(n);
+        }
+        if (::fsync(fd)) throw std::runtime_error("cannot sync save output");
+        const int close_rc = ::close(fd);
+        fd = -1;
+        if (close_rc) throw std::runtime_error("cannot close save output");
+        stream.poll_cancel(cmd.request_id);
+        if (stream.cancelled()) throw std::runtime_error("cancelled");
+        if (::link(temp.data(), output.c_str()))
+            throw std::runtime_error("cannot publish save without overwrite");
+        ::unlink(temp.data());
+    } catch (...) {
+        if (fd >= 0) ::close(fd);
+        ::unlink(temp.data());
+        throw;
+    }
+    std::uint32_t crc = 0xffffffffu;
+    for (unsigned char byte : first) {
+        crc ^= byte;
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
+    }
+    char hex[9];
+    std::snprintf(hex, sizeof(hex), "%08X", ~crc);
+    stream.emit(prefix("result", cmd.request_id) + ",\"ok\":true,\"system\":" +
+        retrode3::NdjsonProtocol::quote(cmd.core) + ",\"save_kind\":\"sram\",\"bytes_written\":" +
+        std::to_string(first.size()) + ",\"crc32\":" + retrode3::NdjsonProtocol::quote(hex) +
+        ",\"output\":" + retrode3::NdjsonProtocol::quote(output) +
+        ",\"save_verification\":{\"method\":\"repeat_read\",\"matched\":true,\"passes\":2}}");
+}
+
 /* Shared Flash jobs, available only when a trusted core exports the optional
  * Flash ABI. Explicit user request, never an insertion-time ROM probe.
  * All phase progress, source-file ownership and readback verification are
@@ -1832,6 +2002,8 @@ void interactive(std::string const &available, std::string const &enabled)
                 command.action == "verify_flash" ||
                 command.action == "flash_operation") {
                 flash_job(stream, command, module, core_info.slot);
+            } else if (command.action == "read_save") {
+                read_save(stream, command, module, core_info.slot);
             } else if (module.api3 && (command.action == "probe" ||
                                 command.has_selection || !module.api2)) {
                 if (command.action == "probe")
@@ -1890,6 +2062,7 @@ int main(int argc, char **argv)
         } else if (arg == "--action" && i + 1 < argc && action.empty()) {
             action = argv[++i];
             if (action == "read-rom") action = "read_rom";
+            if (action == "read-save") action = "read_save";
             if (action == "probe-slot") action = "probe_slot";
             if (action == "probe-flash") action = "probe_flash";
             if (action == "write-flash") action = "write_flash";
@@ -1924,7 +2097,7 @@ int main(int argc, char **argv)
             std::fprintf(stderr,
                 "usage: retrode3-cli --list-cores | --protocol ndjson-v1 "
                 "--interactive | --protocol ndjson-v1 --core ID "
-                "--action probe|read-rom|probe-slot|probe-flash|write-flash|verify-flash|flash-operation "
+                "--action probe|read-rom|read-save|probe-slot|probe-flash|write-flash|verify-flash|flash-operation "
                 "[--slot ID] [--output FILE] [--source FILE] "
                 "[--erase] [--write] [--verify-passes 1..99]\n");
             return 2;
@@ -1944,10 +2117,10 @@ int main(int argc, char **argv)
         (!action.empty() && ((action == "probe_slot" ?
                                 (!core_id.empty() || !is_slug(slot_id)) :
                                 (!is_slug(core_id) || !slot_id.empty())) ||
-                             (action != "probe" && action != "read_rom" &&
+                             (action != "probe" && action != "read_rom" && action != "read_save" &&
                               action != "probe_slot" && !flash_job_requested) ||
-                             (action == "read_rom" && output.empty()) ||
-                             (action != "read_rom" && !output.empty()) ||
+                             ((action == "read_rom" || action == "read_save") && output.empty()) ||
+                             (action != "read_rom" && action != "read_save" && !output.empty()) ||
                              ((action == "write_flash" || action == "verify_flash") != !source.empty()) ||
                              (action != "flash_operation" &&
                               (flash_erase_arg || flash_write_arg || verify_passes_specified)) ||
@@ -1988,6 +2161,13 @@ int main(int argc, char **argv)
                         command.has_flash_flags = true;
                     }
                     flash_job(stream, command, module, c.slot);
+                } else if (action == "read_save") {
+                    retrode3::WebCommand command;
+                    command.action = action;
+                    command.core = c.id;
+                    command.request_id = "cli";
+                    command.output = output;
+                    read_save(stream, command, module, c.slot);
                 } else if (module.api3 && !module.api2) {
                     if (action == "probe") {
                         emit_probe_v3(stream, "cli", c, module);

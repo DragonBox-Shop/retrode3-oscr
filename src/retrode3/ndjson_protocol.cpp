@@ -228,7 +228,7 @@ WebCommand NdjsonProtocol::parse(std::string const &line) {
         cmd.size_bytes = static_cast<std::size_t>(n);
         cmd.has_size = true;
     }
-    if (cmd.action != "probe" && cmd.action != "read_rom" &&
+    if (cmd.action != "probe" && cmd.action != "read_rom" && cmd.action != "read_save" &&
         cmd.action != "cancel" && cmd.action != "get_capabilities" &&
         cmd.action != "list_cores" && cmd.action != "probe_slot" &&
         cmd.action != "probe_flash" && cmd.action != "write_flash" &&
@@ -255,9 +255,12 @@ WebCommand NdjsonProtocol::parse(std::string const &line) {
         throw std::runtime_error("source only applies to Flash jobs");
     if (!cmd.source.empty() && cmd.source[0] != '/')
         throw std::runtime_error("Flash source path must be absolute");
-    if (cmd.action == "read_rom" && cmd.output.empty())
-        throw std::runtime_error("read_rom requires output");
-    if (cmd.action != "read_rom" &&
+    if ((cmd.action == "read_rom" || cmd.action == "read_save") && cmd.output.empty())
+        throw std::runtime_error("read requires output");
+    if (cmd.action == "read_save" && (cmd.has_manual || cmd.has_size || !cmd.mapping.empty() ||
+        !cmd.candidate_id.empty() || !cmd.layout_id.empty()))
+        throw std::runtime_error("save read requires generic selection");
+    if (cmd.action != "read_rom" && cmd.action != "read_save" &&
         (!cmd.output.empty() || !cmd.mapping.empty() || cmd.has_size ||
          !cmd.candidate_id.empty() || !cmd.layout_id.empty() ||
          cmd.has_manual || cmd.has_selection))

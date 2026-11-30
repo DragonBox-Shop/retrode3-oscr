@@ -60,6 +60,40 @@ class GenericSelectionContract(unittest.TestCase):
         self.assertEqual([x["id"] for x in schema["fields"]],
                          ["bank_count", "safe"])
 
+    def test_save_host_repeat_read_and_no_overwrite(self):
+        import zlib
+        cmd = self.read(self.select("auto"), "save")
+        cmd["command"] = "read_save"
+        events = self.call("unique", [
+            {"command": "list_cores", "request_id": "list"},
+            {"command": "get_capabilities", "core": "mock-v3", "request_id": "cap"},
+            cmd])
+        self.assertIn("read_save", events[1]["cores"][0]["actions"])
+        self.assertIn("read_save", events[2]["commands"])
+        self.assertEqual(events[-1]["event"], "result")
+        self.assertEqual(events[-1]["save_verification"],
+                         {"method": "repeat_read", "matched": True, "passes": 2})
+        self.assertEqual(events[-1]["crc32"], "%08X" % (zlib.crc32(b"B" * 1024) & 0xffffffff))
+        with open(cmd["output"], "rb") as handle:
+            self.assertEqual(handle.read(), b"B" * 1024)
+        self.assertEqual(self.call("unique", [cmd])[-1]["event"], "error")
+        with open(cmd["output"], "rb") as handle:
+            self.assertEqual(handle.read(), b"B" * 1024)
+
+    def test_save_host_rejects_bad_plan_size_mismatch_and_cancel(self):
+        for scenario in ("save-blocked", "save-oversize", "save-short", "save-long", "save-mismatch"):
+            cmd = self.read(self.select("auto"), scenario)
+            cmd["command"] = "read_save"
+            events = self.call(scenario, [cmd])
+            self.assertEqual(events[-1]["event"], "error", events)
+            self.assertFalse(os.path.exists(cmd["output"]))
+        cmd = self.read(self.select("auto"), "save-cancel")
+        cmd["command"] = "read_save"
+        events = self.call("unique", [cmd, {"command": "cancel", "request_id": "save-cancel"}])
+        self.assertTrue(any(x.get("code") == "cancelled" for x in events), events)
+        self.assertFalse(os.path.exists(cmd["output"]))
+        self.assertFalse(any(".partial-" in x for x in os.listdir(self.tmp.name)))
+
     def test_title_ambiguity_does_not_block_auto_read(self):
         events = self.call("titles", [
             {"command": "probe", "core": "mock-v3", "request_id": "p"},

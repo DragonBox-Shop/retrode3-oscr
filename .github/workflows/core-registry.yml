@@ -2,7 +2,7 @@ name: Native Retrode3 core registry
 
 on:
   push:
-    branches: [master]
+    branches: [master, develop]
     tags: ['apt-*']
     paths:
       - 'Makefile.migration'
@@ -13,6 +13,9 @@ on:
       - 'tests/test_sms_oscr_generator.py'
       - 'tests/test_release_stage.py'
       - 'tests/test_three_core_host.py'
+      - 'tests/test_generic_selection_v3.py'
+      - 'tests/mock_core_v3.cpp'
+      - 'tests/core_save_abi_v1_test.c'
       - 'tests/test_nes_mapper_banks.py'
       - 'tests/mock_nes_kernel.cpp'
       - 'tools/verify-nes-mapper-sequences.py'
