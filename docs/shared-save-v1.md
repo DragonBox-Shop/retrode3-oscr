@@ -25,9 +25,13 @@ package and shared CLI.
 
 ## Planned core order
 
-* MegaDrive: reuse existing mdsave header geometry and packed odd/even
-  or both-byte layouts, then review and integrate pinned upstream SRAM
-  read routine, including protection and restoring ROM mapping.
+* MegaDrive: existing mdsave header geometry and packed odd/even or
+  both-byte layouts. Generated first pass of pinned readSram now uses
+  exact word count, bounded last block, packed host output and cancel.
+  Offline tests cover odd/even/both, short tails and bounds. Still no
+  runtime export: ordinary SRAM mapping and Sonic3 FRAM mode differ in
+  the kernel; review safe enable/disable, bus protection, cartridge
+  identity and removal before wiring the generated reader to hardware.
 * SNES: ordinary LoROM/HiROM SRAM first, use pinned upstream geometry
   and bank read routines. Enhanced chips are separate cases.
 * NES: StarTropics / MMC6 (mapper 4.1), known 256 KiB PRG / 256 KiB

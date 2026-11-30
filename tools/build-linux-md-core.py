@@ -55,9 +55,102 @@ return myLength;
 }"""
 
 
+# Exact first read pass of pinned readSram(). Storage/padding/verification
+# belong to the Linux host, not the AVR SD card layer. Compare before adapting.
+EXPECTED_SRAM_LOOP = """    for (uint32_t currBuffer = sramBase; currBuffer < sramBase + sramSize; currBuffer += 256)
+    {
+      for (uint16_t currWord = 0; currWord < 256; currWord++)
+      {
+        uint16_t myWord = readWord(currBuffer + currWord);
+
+        if (saveType == 2)
+        {
+          // Only use the upper byte
+          if (segaSram16bit > 0)
+          {
+            OSCR::Storage::Shared::buffer[(currWord * 2) + 0] = ((myWord >> 8) & 0xFF);
+            OSCR::Storage::Shared::buffer[(currWord * 2) + 1] = ((myWord >> 8) & 0xFF);
+          }
+          else
+          {
+            OSCR::Storage::Shared::buffer[currWord] = ((myWord >> 8) & 0xFF);
+          }
+        }
+        else if (saveType == 1)
+        {
+          // Only use the lower byte
+          if (segaSram16bit > 0)
+          {
+            OSCR::Storage::Shared::buffer[(currWord * 2) + 0] = (myWord & 0xFF);
+            OSCR::Storage::Shared::buffer[(currWord * 2) + 1] = (myWord & 0xFF);
+          }
+          else
+          {
+            OSCR::Storage::Shared::buffer[currWord] = (myWord & 0xFF);
+          }
+        }
+        else if (saveType == 3) // BOTH
+        {
+          OSCR::Storage::Shared::putWord(currWord * 2, myWord, Endian::MSBFirst);
+        }
+      }
+
+      OSCR::Storage::Shared::writeBuffer((saveType == 3 || segaSram16bit > 0) ? 512 : 256);
+    }
+"""
+
+
 def canonical(text):
     text = re.sub(r"//[^\n]*", "", text)
     return re.sub(r"\s+", "", text)
+
+
+def extract_sram(source):
+    start = "  void readSram()\n"
+    end = "\n    if (segaSram16bit == 2)"
+    if source.count(start) != 1:
+        raise ValueError("Pinned MegaDrive readSram marker changed")
+    body = source[source.index(start):]
+    first = body.index("    for (uint32_t currBuffer = sramBase;")
+    last = body.index(end, first)
+    loop = body[first:last]
+    if canonical(loop) != canonical(EXPECTED_SRAM_LOOP):
+        raise ValueError("Pinned MegaDrive SRAM read loop changed; review required")
+
+    def replace_one(before, after):
+        # This is a deterministic host/storage adaptation, not another reader.
+        nonlocal loop
+        if loop.count(before) != 1:
+            raise ValueError("MegaDrive SRAM patch anchor changed: " + before)
+        loop = loop.replace(before, after)
+
+    # Original sramSize is a byte count for 16-bit SRAM and a word count for
+    # 8-bit SRAM. Linux supplies an explicit word count for all layouts.
+    # Limit the last block as well, never touch bytes beyond the save geometry.
+    replace_one("      for (uint16_t currWord = 0; currWord < 256; currWord++)",
+                "      if (io->cancelled(io->context)) throw std::runtime_error(\"cancelled\");\n"
+                "      const uint16_t remaining = static_cast<uint16_t>(sramBase + sramSize - currBuffer);\n"
+                "      const uint16_t limit = remaining < 256u ? remaining : 256u;\n"
+                "      for (uint16_t currWord = 0; currWord < limit; currWord++)")
+    loop = loop.replace("OSCR::Storage::Shared::buffer", "buffer")
+    replace_one("OSCR::Storage::Shared::putWord(currWord * 2, myWord, Endian::MSBFirst);",
+                "buffer[currWord * 2] = static_cast<uint8_t>(myWord >> 8);\n"
+                "          buffer[currWord * 2 + 1] = static_cast<uint8_t>(myWord);")
+    replace_one("OSCR::Storage::Shared::writeBuffer((saveType == 3 || segaSram16bit > 0) ? 512 : 256);",
+                "if (io->write(io->context, buffer, saveType == 3 ? limit * 2u : limit))\n"
+                "        throw std::runtime_error(\"save output rejected\");")
+    return ('  void readPackedSram(uint32_t sramBase, uint32_t sramSize, uint8_t saveType,\n'
+            '                      const retrode3_host_io_v1 *io)\n'
+            '  {\n'
+            '    if (sramBase != 0x100000u || !sramSize || sramSize > 32768u ||\n'
+            '        saveType < 1u || saveType > 3u || !io ||\n'
+            '        io->abi_version != RETRODE3_CORE_OPERATION_ABI_V1 ||\n'
+            '        io->struct_size < sizeof(*io) || !io->write || !io->cancelled)\n'
+            '      throw std::runtime_error("invalid packed MegaDrive SRAM read");\n'
+            '    // The host publishes raw packed saves, not emulator-specific padding.\n'
+            '    const unsigned segaSram16bit = 0;\n'
+            '    uint8_t buffer[512];\n'
+            + loop + '  }\n')
 
 
 def extract(source):
@@ -74,12 +167,13 @@ def extract(source):
     return ('// GENERATED FROM PINNED OSCR C++ MegaDrive.cpp. Do not edit.\n'
             '// Original method and naming helper retained; AVR bus replaced by Linux HAL.\n'
             '#include "retrode3/oscr_md_compat.h"\n'
+            '#include <stdexcept>\n'
             'namespace OSCR { namespace Cores { namespace MegaDrive {\n'
             '  uint16_t readWord(uint32_t myAddress)\n'
             '  {\n'
             '    return OSCR::RetroDe3::readWord(myAddress);\n'
             '  }\n\n'
-            + helper + '\n}}}\n')
+            + helper + '\n' + extract_sram(source) + '\n}}}\n')
 
 
 def main(argv=None):
