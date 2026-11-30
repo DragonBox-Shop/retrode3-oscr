@@ -100,7 +100,8 @@ extern "C" int md_read(std::uint32_t addr, void *buffer, std::uint32_t count, in
     // Small cartridges expose SRAM directly; large cartridges need the latch.
     // Before enabling a large cartridge, the overlapping window is ROM.
     if (addr >= 0x200000u && addr < 0x210000u &&
-        (fram_fixture || rom_size <= 0x200000u || sram_active)) {
+        (fram_fixture || rom_size <= 0x200000u ||
+         (sram_active && !std::getenv("RETRODE_MOCK_MD_LATCH_IGNORED")))) {
         const char *save = std::getenv("RETRODE_MOCK_MD_SAVE");
         if (!save || (fram_fixture && (!fram_active || mode != MD_MODE_P10))) return -1;
         if (std::getenv("RETRODE_MOCK_MD_SAVE_FAIL")) return -1;

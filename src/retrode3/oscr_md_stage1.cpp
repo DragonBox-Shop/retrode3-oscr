@@ -13,6 +13,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace OSCR { namespace RetroDe3 {
 uint16_t readWord(uint32_t word_address)
@@ -153,6 +154,36 @@ int crc_cancel(void *opaque)
     IdentityCrc &ctx = *static_cast<IdentityCrc *>(opaque);
     return ctx.io->cancelled(ctx.io->context);
 }
+// Compare the overlapping portion against its pre-latch ROM bytes. A
+// repeated save read alone cannot detect an ignored mapper latch.
+struct OverlapCheck {
+    const retrode3_host_io_v1 *host;
+    std::vector<unsigned char> rom;
+    std::size_t limit;
+    std::size_t compared;
+    bool different;
+};
+int overlap_cancel(void *opaque)
+{
+    OverlapCheck &check = *static_cast<OverlapCheck *>(opaque);
+    return check.host->cancelled(check.host->context);
+}
+int collect_rom_overlap(void *opaque, const void *bytes, std::size_t count)
+{
+    OverlapCheck &check = *static_cast<OverlapCheck *>(opaque);
+    const unsigned char *p = static_cast<const unsigned char *>(bytes);
+    if (count > check.limit - check.rom.size()) return -1;
+    check.rom.insert(check.rom.end(), p, p + count);
+    return 0;
+}
+int compare_save_overlap(void *opaque, const void *bytes, std::size_t count)
+{
+    OverlapCheck &check = *static_cast<OverlapCheck *>(opaque);
+    const unsigned char *p = static_cast<const unsigned char *>(bytes);
+    for (std::size_t i = 0; i < count && check.compared < check.rom.size(); ++i)
+        if (p[i] != check.rom[check.compared++]) check.different = true;
+    return check.host->write(check.host->context, bytes, count);
+}
 bool latch_mode(SaveProfile profile)
 {
     std::uint8_t state = 0xffu;
@@ -203,13 +234,28 @@ void read_save(const Probe &info, const retrode3_host_io_v1 *io)
     const unsigned type = info.save.kind == mdsave::Kind::Odd8 ? 1u :
         info.save.kind == mdsave::Kind::Even8 ? 2u : 3u;
     const std::uint32_t words = save_size(info) / (type == 3u ? 2u : 1u);
+    // Compare only complete overlapping words; skip direct SRAM and FRAM.
+    const std::uint32_t rom_words = info.size > 0x200000u ?
+        static_cast<std::uint32_t>((info.size - 0x200000u) / 2u) : 0u;
+    const std::uint32_t overlap = profile == SaveProfile::StandardSram ?
+        (rom_words < words ? rom_words : words) : 0u;
+    OverlapCheck check = {io, {}, overlap * (type == 3u ? 2u : 1u), 0u, false};
+    retrode3_host_io_v1 capture = {RETRODE3_CORE_OPERATION_ABI_V1, sizeof(capture),
+        &check, collect_rom_overlap, overlap_cancel};
+    retrode3_host_io_v1 compare = {RETRODE3_CORE_OPERATION_ABI_V1, sizeof(compare),
+        &check, compare_save_overlap, overlap_cancel};
+    if (overlap)
+        OSCR::Cores::MegaDrive::readPackedSram(0x100000u, overlap,
+            static_cast<std::uint8_t>(type), &capture);
     // Keep the upstream-generated lane extraction. Pulse10 word reads are
     // essential in FRAM mode: the kernel uses one CE cycle per odd byte.
     // The MD_ROM x16 fast path must not be used for FRAM.
     try {
         save_latch(profile, true);
         OSCR::Cores::MegaDrive::readPackedSram(0x100000u, words,
-            static_cast<std::uint8_t>(type), io);
+            static_cast<std::uint8_t>(type), overlap ? &compare : io);
+        if (overlap && (check.compared != check.rom.size() || !check.different))
+            throw std::runtime_error("SRAM latch did not expose data distinct from overlapping ROM");
     } catch (...) {
         // Even a failed enable may have started a latch pulse. The
         // kernel's per-open presence check rejects cleanup after removal.

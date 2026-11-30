@@ -184,6 +184,7 @@ class TestRealMdAdapter(unittest.TestCase):
         for failure, expected in (
                 ("RETRODE_MOCK_MD_SAVE_FAIL", ["sram-enable","sram-disable"]),
                 ("RETRODE_MOCK_MD_LATCH_FAIL", ["sram-enable","sram-disable"]),
+                ("RETRODE_MOCK_MD_LATCH_IGNORED", ["sram-enable","sram-disable"]),
                 ("RETRODE_MOCK_MD_NO_SRAM_LATCH", [])):
             env = os.environ.copy()
             env["RETRODE_MOCK_MD_SAVE"] = "odd"

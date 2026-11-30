@@ -210,3 +210,8 @@ mappings and save restoration stay blocked. Mock fixtures exercise the same
 sequence below, at and above 2 MiB (including 3/4 MiB overlap), packed byte lanes,
 FRAM isolation and error cleanup. Electrical and physical cartridge acceptance
 remain pending; compare actual save data with an independent known-good reader.
+
+For overlapping ordinary SRAM, compare the pre-latch ROM bytes with the
+post-latch packed save bytes using the generated reader. If all overlapping
+bytes are identical, reject the backup rather than publishing a repeatable
+ROM dump. This conservative check may reject a genuinely identical save.
