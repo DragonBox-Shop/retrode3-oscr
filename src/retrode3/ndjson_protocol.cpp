@@ -228,7 +228,7 @@ WebCommand NdjsonProtocol::parse(std::string const &line) {
         cmd.size_bytes = static_cast<std::size_t>(n);
         cmd.has_size = true;
     }
-    if (cmd.action != "probe" && cmd.action != "read_rom" && cmd.action != "read_save" &&
+    if (cmd.action != "probe" && cmd.action != "read_rom" && cmd.action != "read_save" && cmd.action != "write_save" &&
         cmd.action != "cancel" && cmd.action != "get_capabilities" &&
         cmd.action != "list_cores" && cmd.action != "probe_slot" &&
         cmd.action != "probe_flash" && cmd.action != "write_flash" &&
@@ -243,24 +243,24 @@ WebCommand NdjsonProtocol::parse(std::string const &line) {
         throw std::runtime_error("slot only allowed for probe_slot");
     if (cmd.action == "flash_operation" && !cmd.has_flash_flags)
         throw std::runtime_error("flash_operation requires explicit stages");
-    const bool source_needed = (cmd.action == "write_flash" ||
+    const bool source_needed = (cmd.action == "write_save" || cmd.action == "write_flash" ||
                                 cmd.action == "verify_flash" ||
                                 (cmd.action == "flash_operation" &&
                                  (cmd.flash_write || cmd.flash_verify)));
     if (source_needed && (cmd.source.empty() || cmd.source[0] != '/'))
         throw std::runtime_error("Flash write/verify requires an absolute source path");
     if (!cmd.source.empty() &&
-        cmd.action != "write_flash" && cmd.action != "verify_flash" &&
+        cmd.action != "write_save" && cmd.action != "write_flash" && cmd.action != "verify_flash" &&
         cmd.action != "flash_operation")
         throw std::runtime_error("source only applies to Flash jobs");
     if (!cmd.source.empty() && cmd.source[0] != '/')
         throw std::runtime_error("Flash source path must be absolute");
-    if ((cmd.action == "read_rom" || cmd.action == "read_save") && cmd.output.empty())
+    if ((cmd.action == "read_rom" || cmd.action == "read_save" || cmd.action == "write_save") && cmd.output.empty())
         throw std::runtime_error("read requires output");
-    if (cmd.action == "read_save" && (cmd.has_manual || cmd.has_size || !cmd.mapping.empty() ||
+    if ((cmd.action == "read_save" || cmd.action == "write_save") && (cmd.has_manual || cmd.has_size || !cmd.mapping.empty() ||
         !cmd.candidate_id.empty() || !cmd.layout_id.empty()))
         throw std::runtime_error("save read requires generic selection");
-    if (cmd.action != "read_rom" && cmd.action != "read_save" &&
+    if (cmd.action != "read_rom" && cmd.action != "read_save" && cmd.action != "write_save" &&
         (!cmd.output.empty() || !cmd.mapping.empty() || cmd.has_size ||
          !cmd.candidate_id.empty() || !cmd.layout_id.empty() ||
          cmd.has_manual || cmd.has_selection))
