@@ -53,6 +53,23 @@ typedef struct retrode3_core_save_operations_v1 {
 typedef const retrode3_core_save_operations_v1 *
     (*retrode3_core_get_save_operations_v1_fn)(void);
 
+/* Optional separate restore ABI: existing read-only modules remain binary
+ * compatible. The host must persist two matching backups before calling
+ * restore; the core must revalidate its original plan and cartridge.
+ */
+typedef int (*retrode3_save_restore_v1_fn)(
+    const retrode3_selection_v3 *, const retrode3_save_plan_v1 *,
+    const void *bytes, size_t count, void *context,
+    retrode3_core_cancel_v1_fn cancelled,
+    char *error, size_t error_capacity);
+typedef struct retrode3_core_save_restore_v1 {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    retrode3_save_restore_v1_fn restore;
+} retrode3_core_save_restore_v1;
+typedef const retrode3_core_save_restore_v1 *
+    (*retrode3_core_get_save_restore_v1_fn)(void);
+
 /* Validate metadata without cartridge I/O. A successful validation
  * does not authorize hardware access. Host must also require exact
  * output length and an approved core/selection.

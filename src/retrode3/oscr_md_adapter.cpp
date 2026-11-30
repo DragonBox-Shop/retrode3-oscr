@@ -139,7 +139,8 @@ int fast_probe_json_v3(char *out, size_t capacity, char *err, size_t cap)
             ",\"end_address\":" + std::to_string(info.save.end) +
             ",\"size_bytes\":" + std::to_string(fram ? retrode3::mdstage1::save_size(info) : info.save.bytes) +
             ",\"read_supported\":" + (save_supported ? "true" : "false") +
-            ",\"write_supported\":false,\"reason\":" + retrode3::json_quote_v3(
+            ",\"write_supported\":" + (save_supported && !fram ? "true" : "false") +
+            ",\"reason\":" + retrode3::json_quote_v3(
                 save_supported ? (fram ? "Sonic3 FRAM: ROM identity checked before latch; hardware test pending" :
                 "Standard SRAM: TIME-only latch, hardware test pending") : "Unsupported save mapping") + "}}";
         if (!out || json.size() + 1 > capacity)
@@ -321,6 +322,29 @@ int read_save(const retrode3_selection_v3 *choice, const retrode3_save_plan_v1 *
     catch (...) { return fail(err, cap, "unknown MegaDrive save read error"); }
 }
 
+int restore_save(const retrode3_selection_v3 *choice, const retrode3_save_plan_v1 *plan,
+                 const void *bytes, size_t count, void *context,
+                 retrode3_core_cancel_v1_fn cancelled, char *err, size_t cap)
+{
+    try {
+        if (!save_planned || !retrode3_save_plan_valid_v1(plan) ||
+            plan->kind != RETRODE3_SAVE_SRAM_V1 || count != plan->size_bytes ||
+            !bytes || !cancelled)
+            return fail(err, cap, "invalid SRAM restore session");
+        const auto info = retrode3::mdstage1::probe();
+        if (!retrode3::mdstage1::same_cartridge(save_identity, info) ||
+            checked_selection_v3(choice, info) != info.size ||
+            choice->mode == RETRODE3_SELECT_OVERRIDE_V3 ||
+            retrode3::mdstage1::save_profile(info) != retrode3::mdstage1::SaveProfile::StandardSram ||
+            count != retrode3::mdstage1::save_size(info))
+            return fail(err, cap, "SRAM restore identity or size changed");
+        retrode3::mdstage1::restore_save(info, static_cast<const uint8_t *>(bytes),
+                                       count, context, cancelled);
+        return 0;
+    } catch (const std::exception &e) { return fail(err, cap, e.what()); }
+    catch (...) { return fail(err, cap, "unknown MegaDrive SRAM restore error"); }
+}
+
 void release()
 {
     save_planned = false;
@@ -367,6 +391,14 @@ extern "C" const retrode3_core_save_operations_v1 *retrode3_core_get_save_operat
 {
     static const retrode3_core_save_operations_v1 ops = {
         RETRODE3_CORE_SAVE_ABI_V1, sizeof(ops), plan_save, read_save
+    };
+    return &ops;
+}
+
+extern "C" const retrode3_core_save_restore_v1 *retrode3_core_get_save_restore_v1(void)
+{
+    static const retrode3_core_save_restore_v1 ops = {
+        RETRODE3_CORE_SAVE_ABI_V1, sizeof(ops), restore_save
     };
     return &ops;
 }

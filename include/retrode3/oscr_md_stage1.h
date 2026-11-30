@@ -41,6 +41,8 @@ std::uint32_t save_size(const Probe &info);
 bool same_cartridge(const Probe &a, const Probe &b);
 void verify_fram_identity(const Probe &info, const retrode3_host_io_v1 *io);
 void read_save(const Probe &info, const retrode3_host_io_v1 *io);
+void restore_save(const Probe &info, const uint8_t *input, size_t count,
+                  void *context, CancelledFn cancelled);
 
 // Always close the physical MegaDrive slot after an operation.
 void close_slot();

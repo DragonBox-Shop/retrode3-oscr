@@ -109,7 +109,7 @@ SaveProfile save_profile(const Probe &info)
             return SaveProfile::Sonic3Fram;
         return SaveProfile::Unsupported;
     }
-    // Standard SRAM uses the same TIME-only enable/disable sequence for
+    // Standard SRAM uses the same bounded enable/disable sequence for
     // both non-overlapping and overlapping ROM windows. No arbitrary writes.
     if (g.valid)
         return SaveProfile::StandardSram;
@@ -195,7 +195,7 @@ bool latch_mode(SaveProfile profile)
 }
 void save_latch(SaveProfile profile, bool enable)
 {
-    // Only the dedicated TIME-only modes are permitted. Never use legacy
+    // Only the dedicated bounded latch modes are permitted. Never use legacy
     // MD_MODE_TIME (WE strobe) or the uninitialized md_set_mapper buffer.
     std::uint8_t value = enable ? 1u : 0u;
     const int result = profile == SaveProfile::Sonic3Fram ?
@@ -268,6 +268,43 @@ void read_save(const Probe &info, const retrode3_host_io_v1 *io)
         throw std::runtime_error("cancelled");
     if (!same_cartridge(info, probe()))
         throw std::runtime_error("MegaDrive cartridge changed during save read");
+}
+
+namespace {
+int write_sram_word(void *, uint32_t address, uint16_t data, uint8_t type)
+{
+    if (address < 0x100000u || address >= 0x108000u) return -1;
+    uint8_t bytes[2] = {static_cast<uint8_t>(data >> 8), static_cast<uint8_t>(data)};
+    const uint32_t addr = address * 2u + (type == 1u ? 1u : 0u);
+    const unsigned size = type == 3u ? 2u : 1u;
+    return md_write(addr, bytes + (type == 1u ? 1u : 0u), size,
+                    MD_MODE_SRAM_WRITE) == static_cast<int>(size) ? 0 : -1;
+}
+}
+void restore_save(const Probe &info, const uint8_t *input, size_t count,
+                  void *context, CancelledFn cancelled)
+{
+    if (save_profile(info) != SaveProfile::StandardSram || !input || !cancelled ||
+        count != save_size(info) || !same_cartridge(info, probe()))
+        throw std::runtime_error("invalid ordinary SRAM restore plan");
+    if (cancelled(context)) throw std::runtime_error("cancelled");
+    if (latch_mode(SaveProfile::Sonic3Fram) || latch_mode(SaveProfile::StandardSram))
+        throw std::runtime_error("stale MegaDrive save latch; remove cartridge");
+    const uint8_t type = info.save.kind == mdsave::Kind::Odd8 ? 1u :
+        info.save.kind == mdsave::Kind::Even8 ? 2u : 3u;
+    try {
+        save_latch(SaveProfile::StandardSram, true);
+        OSCR::Cores::MegaDrive::writePackedSram(0x100000u,
+            static_cast<uint32_t>(count / (type == 3u ? 2u : 1u)), type,
+            input, count, context, write_sram_word, cancelled);
+    } catch (...) {
+        try { save_latch(SaveProfile::StandardSram, false); }
+        catch (...) { throw std::runtime_error("SRAM restore and latch cleanup failed; remove cartridge"); }
+        throw;
+    }
+    save_latch(SaveProfile::StandardSram, false);
+    if (!same_cartridge(info, probe()))
+        throw std::runtime_error("cartridge changed during SRAM restore");
 }
 
 void close_slot()

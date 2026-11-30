@@ -32,7 +32,8 @@ extern "C" {
 #define MD_MODE_FLASH		4	// to be determined
 #define MD_MODE_ENSRAM		5	// write D0 with TIME impulse (address ignored) but neither OE nor WE - switches to FRAM mode
 #define MD_MODE_EEPMODE		6	// ? (mode to access EEPROM in some i2c usage pattern of the bus)
-#define MD_MODE_SRAM_LATCH	7	// TIME-only ordinary SRAM latch; read at 0 returns software state
+#define MD_MODE_SRAM_LATCH	7	// ordinary SRAM mapper latch; read at 0 returns software state
+#define MD_MODE_SRAM_WRITE	8	// bounded SRAM data write, same open as latch
 
 int md_open(void);		/* select MD slot */
 int md_close(void);		/* deselect MD slot */
