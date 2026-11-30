@@ -98,6 +98,8 @@ jobs:
         run: make -f Makefile.migration native-core-registry
       - name: Test module discovery without hardware
         run: make -f Makefile.migration test-core-registry
+      - name: Exercise generic v3 selection and shared Save contract
+        run: make -f Makefile.migration test-generic-selection-v3
       - name: Compare genuine SNES module against original acceptance runner
         run: make -f Makefile.migration test-native-snes-module
       - name: Compare actual OSCR MegaDrive .so against accepted standalone reader
@@ -114,8 +116,6 @@ jobs:
         run: make -f Makefile.migration test-native-nes-module
       - name: Validate all three original-derived Cores share one host
         run: make -f Makefile.migration test-three-core-host
-      - name: Exercise generic v3 selection and override contract
-        run: make -f Makefile.migration test-generic-selection-v3
       - name: Prepare offline core image staging without installing or enabling
         run: |
           make -f Makefile.migration stage-snes-module

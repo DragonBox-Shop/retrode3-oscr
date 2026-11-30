@@ -21,6 +21,7 @@ SOURCES = (
     "include/retrode3/core_operations_v2.h",
     "include/retrode3/core_operations_v3.h",
     "include/retrode3/core_flash_v1.h",
+    "include/retrode3/core_save_v1.h",
     "include/retrode3/json_v3.h",
     "include/retrode3/hardware_scope_v1.h",
     "include/retrode3/ndjson_protocol.h",
@@ -80,6 +81,13 @@ class CoreRegistryIncrementalBuild(unittest.TestCase):
 
     def test_v3_header_rebuilds_cli_and_test_cli_but_not_corectl(self):
         self.touch("include/retrode3/core_operations_v3.h")
+        commands = self.commands("test-core-registry")
+        self.assertIn("-o build/migration/retrode3-cli\n", commands)
+        self.assertIn("-o build/migration/retrode3-cli-mock\n", commands)
+        self.assertNotIn("-o build/migration/retrode3-corectl", commands)
+
+    def test_save_header_rebuilds_cli_and_test_cli_but_not_corectl(self):
+        self.touch("include/retrode3/core_save_v1.h")
         commands = self.commands("test-core-registry")
         self.assertIn("-o build/migration/retrode3-cli\n", commands)
         self.assertIn("-o build/migration/retrode3-cli-mock\n", commands)

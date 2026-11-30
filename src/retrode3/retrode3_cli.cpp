@@ -1543,6 +1543,7 @@ struct SaveSink {
     std::vector<unsigned char> bytes;
     std::size_t limit;
     unsigned pass;
+    unsigned last_percent;
     std::string failure;
 };
 
@@ -1579,6 +1580,11 @@ int save_bytes(void *opaque, const void *bytes, size_t count)
         if (count) {
             const unsigned char *p = static_cast<const unsigned char *>(bytes);
             s.bytes.insert(s.bytes.end(), p, p + count);
+            const unsigned percent = static_cast<unsigned>(s.bytes.size() * 100u / s.limit);
+            if (percent > s.last_percent && percent < 100u) {
+                save_progress(s, percent);
+                s.last_percent = percent;
+            }
         }
         return 0;
     } catch (const std::exception &e) {
@@ -1619,7 +1625,7 @@ void read_save(retrode3::NdjsonProtocol &stream, const retrode3::WebCommand &cmd
         if (!retrode3_save_plan_valid_v1(&plan))
             throw std::runtime_error("invalid save plan");
         for (unsigned pass = 1; pass <= 2; ++pass) {
-            SaveSink sink = {stream, cmd.request_id, {}, plan.size_bytes, pass, ""};
+            SaveSink sink = {stream, cmd.request_id, {}, plan.size_bytes, pass, 0, ""};
             sink.bytes.reserve(plan.size_bytes);
             save_progress(sink, 0);
             retrode3_host_io_v1 io = {RETRODE3_CORE_OPERATION_ABI_V1, sizeof(io),
