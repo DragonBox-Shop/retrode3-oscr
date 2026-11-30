@@ -127,7 +127,7 @@ extern "C" int md_enablefram(int enable)
 extern "C" int md_write(std::uint32_t addr, void *buffer, std::uint32_t count, int mode)
 {
     init();
-    if (mode != MD_MODE_SRAM_LATCH || addr != 0xa13001u || count != 1 ||
+    if (mode != MD_MODE_SRAM_LATCH || addr != 0xa130f1u || count != 1 ||
         fram_fixture || fram_active || std::getenv("RETRODE_MOCK_MD_NO_SRAM_LATCH"))
         return -1;
     const unsigned char value = *static_cast<unsigned char *>(buffer);

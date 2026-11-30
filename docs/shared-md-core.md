@@ -197,7 +197,7 @@ readSram(), enableSram(0), with the host's two independent read passes.
 
 Requires kernel develop at 43ff3e2401b5 or newer with MD_SRAM_LATCH mode 7.
 Read mode 7 at byte address 0 returns software state; one Boolean byte written
-at 0xa13001 requests the reviewed TIME-only latch pulse (no CE/OE/WE).
+at 0xa130f1 requests the reviewed TIME-only latch pulse (no CE/OE/WE).
 The ordinary SRAM path never enters the special Sonic3 FRAM read mode. Mode 5
 remains reserved for the CRC-approved Sonic3 path. Neither path uses legacy
 MD_MODE_TIME or md_set_mapper. The status is software tracking, not proof

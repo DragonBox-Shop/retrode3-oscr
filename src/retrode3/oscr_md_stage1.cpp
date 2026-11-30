@@ -168,7 +168,7 @@ void save_latch(SaveProfile profile, bool enable)
     // MD_MODE_TIME (WE strobe) or the uninitialized md_set_mapper buffer.
     std::uint8_t value = enable ? 1u : 0u;
     const int result = profile == SaveProfile::Sonic3Fram ?
-        md_enablefram(value) : md_write(0xa13001u, &value, 1, MD_MODE_SRAM_LATCH);
+        md_enablefram(value) : md_write(0xa130f1u, &value, 1, MD_MODE_SRAM_LATCH);
     if (result != 1 || latch_mode(profile) != enable)
         throw std::runtime_error("MegaDrive save latch or mode readback failed");
 }
