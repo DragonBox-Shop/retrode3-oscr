@@ -277,7 +277,8 @@ class TestRealMdAdapter(unittest.TestCase):
             trace = os.path.join(self.temp.name, failure + ".trace")
             env["RETRODE_MOCK_MD_TRACE"] = trace
             with io.open(source, "wb") as handle:
-                handle.write(b"\\x5a" * size)
+                handle.write(bytes([0x5a]) * size)
+            self.assertEqual(os.path.getsize(source), size, failure)
             if failure == "existing":
                 with io.open(backup, "wb") as handle:
                     handle.write(b"existing")
@@ -285,12 +286,12 @@ class TestRealMdAdapter(unittest.TestCase):
                 "request_id":"restore", "source":source, "output":backup}], env=env)
             self.assertEqual(rc, 0, errors)
             self.assertEqual(events[-1]["event"], "error", events)
-            self.assertEqual(os.path.exists(backup), expect_backup)
+            self.assertEqual(os.path.exists(backup), expect_backup, (failure, events[-1]))
             lines = []
             if os.path.exists(trace):
                 with io.open(trace, "r") as handle:
                     lines = handle.read().splitlines()
-            self.assertEqual("sram-write" in lines, expect_write)
+            self.assertEqual("sram-write" in lines, expect_write, (failure, lines, events[-1]))
             if expect_write:
                 self.assertEqual(lines[-1], "sram-disable")
             if failure == "existing":
