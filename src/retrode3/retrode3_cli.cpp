@@ -1730,7 +1730,7 @@ std::vector<unsigned char> restore_source(const std::string &path)
     try {
         struct stat st;
         if (::fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
-            st.st_size > RETRODE3_SAVE_MAX_BYTES_V1)
+            st.st_size > static_cast<off_t>(RETRODE3_SAVE_MAX_BYTES_V1))
             throw std::runtime_error("invalid SRAM source size or type");
         std::vector<unsigned char> bytes(static_cast<size_t>(st.st_size));
         size_t pos = 0;
