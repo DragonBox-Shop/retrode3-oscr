@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
+#include "retrode3/core_operations_v1.h"
 
 // Arduino source macros used by the original checkcart() algorithm.
 // These are host-only replacements; no AVR hardware registers are faked.
@@ -71,6 +73,8 @@ struct ProgressBar {
 namespace RetroDe3 {
 void readBlock(std::uint8_t bank, std::uint16_t address,
                std::uint8_t *buffer, std::size_t count);
+void readSaveRange(unsigned bank, unsigned first, unsigned end, bool hi,
+                   const retrode3_host_io_v1 *io);
 }
 namespace Cores { namespace SNES {
 // The following are the upstream's original LoROM / HiROM / ExHiROM constants.
@@ -84,6 +88,7 @@ inline std::uint16_t word(std::uint8_t x) { return x; }
 // standard, power-of-two carts with valid original OSCR headers.
 void checkAltConf(std::uint16_t chksum, crc32_t &identity);
 bool checkcart();
+void readStandardSram(uint16_t mapping, uint32_t size, const retrode3_host_io_v1 *io);
 void readLoRomBanks(std::uint16_t start, std::uint16_t total, Storage::File *file);
 void readHiRomBanks(std::uint16_t start, std::uint16_t total, Storage::File *file);
 }}

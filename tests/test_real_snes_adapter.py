@@ -90,6 +90,48 @@ class TestRealSnesAdapter(unittest.TestCase):
                          "%08X" % (zlib.crc32(data) & 0xffffffff))
 
 
+    def test_standard_sram_reads_use_correct_banks_and_sizes(self):
+        self.enable()
+        for mapping, exponent in (("lo", 1), ("lo", 5), ("lo", 7),
+                                  ("hi", 1), ("hi", 3), ("hi", 7)):
+            env = os.environ.copy()
+            env["RETRODE_MOCK_MAP"] = mapping
+            env["RETRODE_MOCK_SNES_SRAM_EXP"] = str(exponent)
+            size = 1024 << exponent
+            target = os.path.join(self.temp.name, "%s-%d.srm" % (mapping, exponent))
+            rc, events, errors = self.host([
+                {"command": "probe", "core": "snes", "request_id": "p"},
+                {"command": "read_save", "core": "snes", "request_id": "s", "output": target}
+            ], env=env)
+            self.assertEqual(rc, 0, errors)
+            self.assertEqual(events[1]["save"]["size_bytes"], size)
+            self.assertTrue(events[1]["save"]["read_supported"])
+            self.assertFalse(events[1]["save"]["write_supported"])
+            self.assertEqual(events[-1]["event"], "result", events[-1])
+            bank_size = 0x8000 if mapping == "lo" else 0x2000
+            bank_base = 0x70 if mapping == "lo" else 0x30
+            addr_base = 0 if mapping == "lo" else 0x6000
+            expected = bytes(((bank_base + i // bank_size) * 13 +
+                (addr_base + i % bank_size) * 7 +
+                ((addr_base + i % bank_size) >> 8)) & 255 for i in range(size))
+            with io.open(target, "rb") as stream:
+                self.assertEqual(stream.read(), expected)
+            self.assertEqual(events[-1]["save_verification"],
+                {"method": "repeat_read", "matched": True, "passes": 2})
+
+    def test_standard_sram_rejects_missing_or_oversized_memory(self):
+        self.enable()
+        for exponent in (0, 8, 255):
+            env = os.environ.copy()
+            env["RETRODE_MOCK_SNES_SRAM_EXP"] = str(exponent)
+            target = os.path.join(self.temp.name, "bad-%d.srm" % exponent)
+            rc, events, errors = self.host([
+                {"command": "read_save", "core": "snes", "request_id": "s", "output": target}
+            ], env=env)
+            self.assertEqual(rc, 0, errors)
+            self.assertEqual(events[-1]["event"], "error", events[-1])
+            self.assertFalse(os.path.exists(target))
+
     def test_v3_auto_hirom_and_explicit_layout(self):
         self.enable()
         env = os.environ.copy()

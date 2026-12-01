@@ -91,6 +91,26 @@ void ProgressBar::advance(std::uint32_t) {}
 void ProgressBar::finish() {}
 }
 namespace RetroDe3 {
+void readSaveRange(unsigned bank, unsigned first, unsigned end, bool hi,
+                   const retrode3_host_io_v1 *io)
+{
+    if (!io || !io->cancelled || !io->write || first >= end ||
+        end > 0x8000u || (hi ? (bank < 0x30u || bank > 0x3fu || first < 0x6000u) :
+                              (bank < 0x70u || bank > 0x77u)))
+        throw std::runtime_error("invalid SNES SRAM range");
+    uint8_t bytes[512];
+    const int mode = hi ? SNES_MODE_SRAM_HI : SNES_MODE_SRAM_LO;
+    for (unsigned addr = first; addr < end;) {
+        if (io->cancelled(io->context)) throw std::runtime_error("cancelled");
+        const unsigned count = end - addr < sizeof(bytes) ? end - addr : sizeof(bytes);
+        if (snes_read(static_cast<uint8_t>(bank), static_cast<uint16_t>(addr),
+                      bytes, static_cast<uint16_t>(count), mode) != static_cast<int>(count))
+            throw std::runtime_error("SNES SRAM read failed; check kernel version");
+        if (io->write(io->context, bytes, count))
+            throw std::runtime_error("SNES SRAM output rejected");
+        addr += count;
+    }
+}
 void readBlock(std::uint8_t bank, std::uint16_t address,
                std::uint8_t *buffer, std::size_t count)
 {

@@ -67,6 +67,8 @@ int nes_write(uint16_t addr, void *buf, uint16_t size, int mode);
 
 #define SNES_MODE_REGULAR	0
 #define SNES_MODE_HIROM		9
+#define SNES_MODE_SRAM_LO	30
+#define SNES_MODE_SRAM_HI	31
 
 int snes_open(void);		/* select MD slot */
 int snes_close(void);		/* deselect MD slot */

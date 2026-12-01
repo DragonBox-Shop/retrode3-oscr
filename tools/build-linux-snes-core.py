@@ -43,6 +43,99 @@ snesHeader[c] = PINC;
 }"""
 
 
+# Exact pinned upstream standard (non-SuperFX/non-SPC7110) SRAM branches.
+# Keep the original bank loops; replace the inner sequential byte loops by
+# a bounded HAL range read. Special-chip paths are deliberately excluded.
+EXPECTED_SAVE_LO = """      else if (lastByte > 0x8000) // Large SRAM Fix
+      {
+        sramBanks = lastByte / 0x8000;
+
+        for (uint16_t currBank = 0x70; currBank < sramBanks + 0x70; currBank++)
+        {
+          for (uint32_t currByte = 0x0000; currByte < 0x8000; currByte++)
+          {
+            OSCR::Storage::Shared::sharedFile.write(readBank(currBank, currByte));
+          }
+        }
+      }
+      else
+      {
+        for (uint32_t currByte = 0; currByte < lastByte; currByte++)
+        {
+          OSCR::Storage::Shared::sharedFile.write(readBank(0x70, currByte));
+        }
+      }
+    }"""
+EXPECTED_SAVE_HI = """        // Dumping SRAM on HiRom needs CS(PH3) to be high
+        PORTH |= (1 << 3);
+
+        // Sram size
+        lastByte = sramSize * 128;
+
+        if (lastByte > 0x2000) // Large SRAM Fix
+        {
+          sramBanks = lastByte / 0x2000;
+
+          for (uint16_t currBank = 0x30; currBank < sramBanks + 0x30; currBank++)
+          {
+            for (uint32_t currByte = 0x6000; currByte < 0x8000; currByte++)
+            {
+              OSCR::Storage::Shared::sharedFile.write(readBank(currBank, currByte));
+            }
+          }
+        }
+        else
+        {
+          lastByte += 0x6000;
+
+          for (uint32_t currByte = 0x6000; currByte < lastByte; currByte++)
+          {
+            OSCR::Storage::Shared::sharedFile.write(readBank(0x30, currByte));
+          }
+        }
+      }
+    }"""
+
+
+def extract_save(source):
+    start = "  void readSRAM()\n"
+    end = "  // Check if the SRAM was written without any error"
+    if source.count(start) != 1 or source.count(end) != 1:
+        raise ValueError("Pinned SNES readSRAM markers changed")
+    body = source[source.index(start):source.index(end)]
+    lo = body[body.index("      else if (lastByte > 0x8000) // Large SRAM Fix"):
+              body.index("    else if (romType == HI)")].rstrip()
+    hi = body[body.index("        // Dumping SRAM on HiRom needs CS(PH3) to be high"):
+              body.index("    else if (romType == EX)")].rstrip()
+    if canonical(lo) != canonical(EXPECTED_SAVE_LO) or canonical(hi) != canonical(EXPECTED_SAVE_HI):
+        raise ValueError("Pinned SNES standard SRAM loops changed; review required")
+    # Strip only the unsupported outer special-chip branches.
+    lo = lo.replace("else if (lastByte > 0x8000)", "if (lastByte > 0x8000)", 1)
+    lo = lo[:lo.rfind("    }")]
+    hi = hi[:hi.rfind("    }")]
+    hi = hi[:hi.rfind("      }")]
+    hi = hi.replace("PORTH |= (1 << 3);", "// /CS high is enforced by the HiROM SRAM HAL.")
+    hi = hi.replace("lastByte = sramSize * 128;", "lastByte = size;")
+    pattern = (r"for \(uint32_t currByte = (\w+); currByte < (\w+); currByte\+\+\)\s*"
+               r"\{\s*OSCR::Storage::Shared::sharedFile.write\(readBank\((\w+), currByte\)\);\s*\}")
+    def block(match):
+        first, end, bank = match.groups()
+        return ("OSCR::RetroDe3::readSaveRange(" + bank + ", " + first + ", " + end
+                + ", mapping == HI, io);")
+    lo, lo_count = re.subn(pattern, block, lo)
+    hi, hi_count = re.subn(pattern, block, hi)
+    if lo_count != 2 or hi_count != 2:
+        raise ValueError("SNES SRAM byte-loop conversion failed")
+    return ('  void readStandardSram(uint16_t mapping, uint32_t size, const retrode3_host_io_v1 *io)\n'
+            '  {\n'
+            '    uint16_t sramBanks = 0;\n'
+            '    uint32_t lastByte = size;\n'
+            '    if (mapping == LO) {\n' + lo + '\n'
+            '    } else if (mapping == HI) {\n' + hi + '\n'
+            '    } else throw std::runtime_error("unsupported SNES SRAM mapping");\n'
+            '  }\n')
+
+
 def extract(source):
     for marker in (START, HI, END, HEADER_START, HEADER_END):
         if source.count(marker) != 1:
@@ -90,7 +183,7 @@ def extract(source):
             '// Original banking loops retained; AVR byte reads use kernel HAL.\n'
             '#include "retrode3/oscr_snes_compat.h"\n'
             'namespace OSCR { namespace Cores { namespace SNES {\n'
-            + selected + '\n' + header + '\n}}}\n')
+            + selected + '\n' + header + '\n' + extract_save(source) + '\n}}}\n')
 
 
 def main(argv=None):

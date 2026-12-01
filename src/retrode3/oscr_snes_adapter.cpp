@@ -4,6 +4,7 @@
 #include "retrode3/core_descriptor_v1.h"
 #include "retrode3/core_operations_v1.h"
 #include "retrode3/core_operations_v3.h"
+#include "retrode3/core_save_v1.h"
 #include "retrode3/json_v3.h"
 #include "retrode3/oscr_snes_compat.h"
 #include "retrode3-lib.h"
@@ -154,6 +155,17 @@ int capabilities_json_v3(char *json, size_t capacity, char *err, size_t cap)
     return 0;
 }
 
+// Upstream checkcart() reports SRAM size in kilobits.
+uint32_t standard_save_bytes()
+{
+    const uint32_t kbits = OSCR::Cores::sramSize;
+    if (OSCR::Cores::SNES::romChips != 2 ||
+        OSCR::Cores::romType > 1 || kbits < 16 || kbits > 1024 ||
+        (kbits & (kbits - 1u)))
+        return 0;
+    return kbits * 128u;
+}
+
 int fast_probe_json_v3(char *json, size_t capacity, char *err, size_t cap)
 {
     try {
@@ -173,7 +185,11 @@ int fast_probe_json_v3(char *json, size_t capacity, char *err, size_t cap)
             ",\"size_bytes\":" + std::to_string(info.rom_size_bytes) +
             ",\"title\":" + retrode3::json_quote_v3(info.title) +
             ",\"checksum\":" + retrode3::json_quote_v3(info.checksum) +
-            ",\"chips\":" + std::to_string(OSCR::Cores::SNES::romChips) + "}";
+            ",\"chips\":" + std::to_string(OSCR::Cores::SNES::romChips) +
+            ",\"save\":{\"detected\":" + (OSCR::Cores::sramSize ? "true" : "false") +
+            ",\"kind\":\"sram\",\"size_bytes\":" + std::to_string(standard_save_bytes()) +
+            ",\"read_supported\":" + (standard_save_bytes() ? "true" : "false") +
+            ",\"write_supported\":false}}";
         if (!json || payload.size() + 1 > capacity)
             return fail(err, cap, "SNES v3 probe buffer too small");
         std::memcpy(json, payload.c_str(), payload.size() + 1);
@@ -334,8 +350,71 @@ int read_rom_v3(const retrode3_selection_v3 *selection,
     catch (...) { return fail(err, cap, "unknown SNES v3 read error"); }
 }
 
+struct SnesSavePlan {
+    bool active;
+    retrode3_probe_v1 info;
+    uint32_t size;
+};
+SnesSavePlan save_plan = {};
+
+bool same_save_cart(const retrode3_probe_v1 &info)
+{
+    return save_plan.active &&
+        save_plan.info.rom_size_bytes == info.rom_size_bytes &&
+        std::strcmp(save_plan.info.mapping, info.mapping) == 0 &&
+        std::strcmp(save_plan.info.title, info.title) == 0 &&
+        std::strcmp(save_plan.info.checksum, info.checksum) == 0 &&
+        save_plan.size == standard_save_bytes();
+}
+int plan_save(const retrode3_selection_v3 *selection, retrode3_save_plan_v1 *plan,
+              char *err, size_t cap)
+{
+    try {
+        save_plan.active = false;
+        if (!plan || plan->struct_size != sizeof(*plan))
+            return fail(err, cap, "invalid SNES save plan ABI");
+        retrode3_probe_v1 info;
+        if (checked_probe_v3(info, err, cap)) return -1;
+        checked_selection_v3(selection, info);
+        const uint32_t size = standard_save_bytes();
+        if (!size || selection->mode == RETRODE3_SELECT_OVERRIDE_V3)
+            return fail(err, cap, "unsupported standard SNES SRAM geometry or selection");
+        plan->kind = RETRODE3_SAVE_SRAM_V1;
+        plan->size_bytes = size;
+        save_plan.info = info;
+        save_plan.size = size;
+        save_plan.active = true;
+        return 0;
+    } catch (const std::exception &e) { return fail(err, cap, e.what()); }
+    catch (...) { return fail(err, cap, "unknown SNES save plan error"); }
+}
+int read_save(const retrode3_selection_v3 *selection, const retrode3_save_plan_v1 *plan,
+              const retrode3_host_io_v1 *io, char *err, size_t cap)
+{
+    try {
+        if (!retrode3_save_plan_valid_v1(plan) || plan->kind != RETRODE3_SAVE_SRAM_V1 ||
+            !save_plan.active || plan->size_bytes != save_plan.size || !io ||
+            io->abi_version != RETRODE3_CORE_OPERATION_ABI_V1 ||
+            io->struct_size < sizeof(*io) || !io->write || !io->cancelled)
+            return fail(err, cap, "invalid SNES save read session");
+        if (io->cancelled(io->context)) return fail(err, cap, "cancelled");
+        retrode3_probe_v1 info;
+        if (checked_probe_v3(info, err, cap)) return -1;
+        checked_selection_v3(selection, info);
+        if (!same_save_cart(info) || selection->mode == RETRODE3_SELECT_OVERRIDE_V3)
+            return fail(err, cap, "SNES cartridge changed since save plan");
+        OSCR::Cores::SNES::readStandardSram(OSCR::Cores::romType, save_plan.size, io);
+        if (io->cancelled(io->context)) return fail(err, cap, "cancelled");
+        if (checked_probe_v3(info, err, cap) || !same_save_cart(info))
+            return fail(err, cap, "SNES cartridge changed during SRAM read");
+        return 0;
+    } catch (const std::exception &e) { return fail(err, cap, e.what()); }
+    catch (...) { return fail(err, cap, "unknown SNES save read error"); }
+}
+
 void release()
 {
+    save_plan.active = false;
     planned_snes_v3.active = false;
     snes_close();
 }
@@ -373,4 +452,12 @@ extern "C" const retrode3_core_operations_v3 *retrode3_core_get_operations_v3(vo
         capabilities_json_v3, fast_probe_json_v3, plan_read_v3, read_rom_v3
     };
     return &operations;
+}
+
+extern "C" const retrode3_core_save_operations_v1 *retrode3_core_get_save_operations_v1(void)
+{
+    static const retrode3_core_save_operations_v1 ops = {
+        RETRODE3_CORE_SAVE_ABI_V1, sizeof(ops), plan_save, read_save
+    };
+    return &ops;
 }
