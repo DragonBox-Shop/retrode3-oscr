@@ -134,6 +134,16 @@ SRAM, flash, save restore, web UI dispatch and performance optimization.
 
 ## Standard SRAM read (development)
 
+**2026-12-01 update:** The physical test on Terranigma succeeded with
+controller polling inhibited (kernel 16bbbe00), including loading the
+result in Snes9x and retaining the original save on the real SNES.
+Polling re-enabled in 52e71806 reproduced the save loss. The exact
+physical cause remains open. See [current hardware handoff](https://github.com/DragonBox-Shop/retrode3-kernel/blob/develop/docs/RETRODE3-HARDWARE-HANDOFF.md)
+for the whole-job reservation (kernel 99b08091 / CLI c9d36a9b),
+required udev update, pending diagnostic tests and next steps.
+The following implementation notes describe the initial SRAM reader;
+subsequent safety fixes supersede the earlier acceptance status.
+
 The pinned OSCR SNES.cpp (`e5a08326dfc8fff67193f7fc5a7bc36b5282b28c`)
 provides both SRAM size in kilobits via checkcart() and standard LoROM/HiROM
 bank loops via readSRAM(). The generator extracts and checks the exact
@@ -152,8 +162,9 @@ with bounded 512-byte reads (no duplicate mapper algorithm).
 * Shared CLI Save ABI reads twice, compares packed bytes, and publishes
   headerless .srm only after matching reads. Web/Samba path: Saves/SNES.
 * Mock coverage: small and multi-bank LoROM/HiROM, exact addresses and size,
-  missing/oversized SRAM rejection. Tests and electrical/hardware acceptance
-  are pending. Readback equality alone does not establish correct mapping.
+  missing/oversized SRAM rejection. Mock execution and general electrical/hardware acceptance
+  remain pending; Terranigma passed only the polling-inhibited variant.
+  Readback equality alone does not establish correct mapping.
 * Restore remains open: the upstream writeBank() CS/RD/WR sequence and
   shared-bus isolation (including the legacy MD bridge) must be qualified
   before allowing write strobes. No change to master.

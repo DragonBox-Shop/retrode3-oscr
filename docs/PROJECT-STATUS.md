@@ -1,10 +1,31 @@
 # Retrode3 project status and next-step contract
 
-> **Current snapshot, 2026-11-19.** New assistants should read this
-> section and [AGENTS.md](../AGENTS.md) first. The very long sections
-> below are **historical development logs**. Statements there about
-> `migration/oscr-firmware`, unfinished MD/NES shared cores, old paths
-> or pending physical tests have been superseded.
+> **Current handoff, 2026-12-01.** Read [AGENTS.md](../AGENTS.md),
+> [the current hardware handoff](https://github.com/DragonBox-Shop/retrode3-kernel/blob/develop/docs/RETRODE3-HARDWARE-HANDOFF.md) and the relevant current source
+> first. All sections dated November below are historical development logs,
+> not authoritative current feature lists or release gates.
+
+## 2026-12-01: Save retention and controller isolation (develop)
+
+- Ordinary MD SRAM read/restore hardware-confirmed (Cave Story MD);
+  restore progress added subsequently, confirmation still pending.
+  Sonic 3 FRAM hardware test pending; no FRAM restore.
+- Standard SNES SRAM read (modes 30/31, 2–128 KiB, chip type 2):
+  Terranigma HiROM 8 KiB read works and original save retained when
+  controller polling is inhibited (kernel 16bbbe00). Re-enabling polling
+  in 52e71806 reproducibly lost the save again. No SNES restore yet.
+  See [SNES development notes](snes-readonly.md).
+- Kernel 99b08091 + OSCR c9d36a9b + OS fb5b8aa2 reserve quiet time
+  across the whole CLI operation; hotplug serialization and uevent
+  allocation fixes. All three must be deployed together. User confirmed
+  session device exists and diagnostic parameter can be set; device
+  still root:root 0600 at that point. Web permissions and physical
+  acceptance pending. Default SNES polling remains inhibited until
+  the explicit diagnostic test passes.
+- Next: verify udev permissions, controller quiet reservation,
+  SNES idle/transfer retention separately, MD/NES regressions and
+  hotplug stability. Then remove the test switch and develop SNES restore
+  from pinned Sanni source. No master promotion.
 
 ## 2026-11-20: MMC1 in the normal NES core and Web v2 (develop only)
 

@@ -60,6 +60,12 @@ Hardwareunterlagen nach `retrode3-hardware`.
 - Tests an echter Hardware vor Freigabe betroffener Funktionen:
   reprasentative Spiele, Groessen/CRC32, Timing, Spannungen und
   Save-Backups dokumentieren. Mock-CI ersetzt keine physische Pruefung.
+- Alle Hardwarejobs (auch Probe, Save/Flash und Verify) muessen ueber
+  den gemeinsamen BusLock laufen. Dieser haelt neben flock den
+  `/dev/retrode3-bus-session`-FD fuer die gesamte Operation; keine
+  Controller-Polls zwischen Bloecken oder Hardwareprofilen. Ohne
+  Kernel-Session keine Hardwareoperation. CLI, Kernel und udev gemeinsam
+  aktualisieren. Siehe [aktuellen Hardware-Handoff](https://github.com/DragonBox-Shop/retrode3-kernel/blob/develop/docs/RETRODE3-HARDWARE-HANDOFF.md).
 - CLI besitzt NDJSON-Protokoll, Registry, Fortschritt, Abbruch,
   Checksummen, Ausgabe und gemeinsame Bus-Sperre. Cores melden ihre
   Features/Selektionsschemata dynamisch ueber die v3-ABI und
@@ -192,6 +198,7 @@ die zentrale CLI und eingeschraenkte Verwaltungshelfer nutzen.
 ## Fachliche Quellen statt alter Status-Duplikate
 
 - [Projektstatus und Hardwaretests](docs/PROJECT-STATUS.md)
+- [Aktueller Bus-/SRAM-/Hotplug-Handoff](https://github.com/DragonBox-Shop/retrode3-kernel/blob/develop/docs/RETRODE3-HARDWARE-HANDOFF.md)
 - [Branches, Tags und Releases](docs/branching-and-builds.md)
 - [Generische v3-Cartridge-Auswahl](docs/generic-cartridge-selection-v3.md)
 - [NES-Mapper und Hardware-Grenzen](docs/NES-MAPPER-STATUS.md)
