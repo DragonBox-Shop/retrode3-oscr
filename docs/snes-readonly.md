@@ -131,3 +131,29 @@ kernel log, plus NES NROM and MegaDrive regressions.
 
 Deferred: complete native OSCR C++ core port, special-chip mapping,
 SRAM, flash, save restore, web UI dispatch and performance optimization.
+
+## Standard SRAM read (development)
+
+The pinned OSCR SNES.cpp (`e5a08326dfc8fff67193f7fc5a7bc36b5282b28c`)
+provides both SRAM size in kilobits via checkcart() and standard LoROM/HiROM
+bank loops via readSRAM(). The generator extracts and checks the exact
+ordinary SRAM branches; the Linux HAL replaces each sequential byte loop
+with bounded 512-byte reads (no duplicate mapper algorithm).
+
+* Ordinary battery-backed chip type 2, standard LoROM/HiROM, 2–128 KiB;
+  enhanced chips and manual geometry overrides remain unsupported.
+* Kernel modes 30/31, as of retrode3-kernel `4f261c91`: LoROM bank $70+
+  with CS low, HiROM bank $30+ at $6000 with CS high. RD is pulsed by
+  the existing D0–D7 read helper with 1 us settling; WE0/WE8/TIME remain
+  inactive. The selection lock is retained even with HiROM CS high.
+* Legacy MD bridge high-Z isolation is preserved only when MD sense is
+  inactive. Remove other cartridges and any legacy adapter for the first
+  SRAM hardware test. No SRAM write cycles are exposed by these modes.
+* Shared CLI Save ABI reads twice, compares packed bytes, and publishes
+  headerless .srm only after matching reads. Web/Samba path: Saves/SNES.
+* Mock coverage: small and multi-bank LoROM/HiROM, exact addresses and size,
+  missing/oversized SRAM rejection. Tests and electrical/hardware acceptance
+  are pending. Readback equality alone does not establish correct mapping.
+* Restore remains open: the upstream writeBank() CS/RD/WR sequence and
+  shared-bus isolation (including the legacy MD bridge) must be qualified
+  before allowing write strobes. No change to master.
