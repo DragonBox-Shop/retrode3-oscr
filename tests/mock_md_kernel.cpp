@@ -2,6 +2,7 @@
 // Save memory is synthetic only; no real hardware access. Ordinary SRAM and FRAM
 // latches are modeled separately, with optional trace and injected errors.
 #include "retrode3-lib.h"
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -151,7 +152,7 @@ extern "C" int md_write(std::uint32_t addr, void *buffer, std::uint32_t count, i
             trace("sram-write");
             wrote_sram = true;
         }
-        if (std::getenv("RETRODE_MOCK_MD_WRITE_FAIL")) return -1;
+        if (std::getenv("RETRODE_MOCK_MD_WRITE_FAIL")) { errno = EPERM; return -1; }
         if (!std::getenv("RETRODE_MOCK_MD_WRITE_IGNORED"))
             std::memcpy(sram + addr - 0x200000u, buffer, count);
         return static_cast<int>(count);

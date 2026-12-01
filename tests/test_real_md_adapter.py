@@ -287,6 +287,9 @@ class TestRealMdAdapter(unittest.TestCase):
             self.assertEqual(rc, 0, errors)
             self.assertEqual(events[-1]["event"], "error", events)
             self.assertEqual(os.path.exists(backup), expect_backup, (failure, events[-1]))
+            if failure == "RETRODE_MOCK_MD_WRITE_FAIL":
+                self.assertIn("0x200001", events[-1]["message"])
+                self.assertIn("errno=1", events[-1]["message"])
             lines = []
             if os.path.exists(trace):
                 with io.open(trace, "r") as handle:

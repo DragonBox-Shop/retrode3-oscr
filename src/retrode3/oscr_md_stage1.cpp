@@ -8,6 +8,7 @@
 #include "retrode3/read_bus.h"
 #include "retrode3-lib.h"
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -277,8 +278,20 @@ int write_sram_word(void *, uint32_t address, uint16_t data, uint8_t type)
     uint8_t bytes[2] = {static_cast<uint8_t>(data >> 8), static_cast<uint8_t>(data)};
     const uint32_t addr = address * 2u + (type == 1u ? 1u : 0u);
     const unsigned size = type == 3u ? 2u : 1u;
-    return md_write(addr, bytes + (type == 1u ? 1u : 0u), size,
-                    MD_MODE_SRAM_WRITE) == static_cast<int>(size) ? 0 : -1;
+    errno = 0;
+    const int written = md_write(addr, bytes + (type == 1u ? 1u : 0u), size,
+                                 MD_MODE_SRAM_WRITE);
+    const int error = errno;
+    if (written != static_cast<int>(size)) {
+        char detail[192];
+        std::snprintf(detail, sizeof(detail),
+            "SRAM write at 0x%06X rejected: %s (errno=%d, returned=%d, requested=%u)",
+            static_cast<unsigned>(addr),
+            written < 0 && error ? std::strerror(error) : "incomplete write",
+            error, written, size);
+        throw std::runtime_error(detail);
+    }
+    return 0;
 }
 }
 void restore_save(const Probe &info, const uint8_t *input, size_t count,

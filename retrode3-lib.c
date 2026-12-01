@@ -3,6 +3,7 @@
 
 #include "retrode3-lib.h"
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -25,7 +26,9 @@ int md_open(void)
 	if (md_fd < 0) {
 		md_fd = open("/dev/slot-md", O_RDWR);
 		if (md_fd < 0) {
+			int saved_errno = errno;
 			perror("no cart in MD slot");
+			errno = saved_errno;
 			return -1;
 		}
 	}
@@ -72,12 +75,17 @@ int md_write(uint32_t addr, void *buf, uint32_t size, int mode)
 	addr = (mode << 24) + addr;
 	DEBUG("addr=%06x", addr);
 	if (lseek(md_fd, addr, SEEK_SET) < 0) {
+		int saved_errno = errno;
 		perror("seek error on MD slot");
+		errno = saved_errno;
 		return -1;
 	}
 	ret = write(md_fd, buf, size);
-	if (ret < 0)
+	if (ret < 0) {
+		int saved_errno = errno;
 		perror("write error on MD slot");
+		errno = saved_errno;
+	}
 	return ret;
 }
 
