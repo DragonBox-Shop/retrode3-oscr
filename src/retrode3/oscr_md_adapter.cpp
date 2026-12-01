@@ -322,9 +322,10 @@ int read_save(const retrode3_selection_v3 *choice, const retrode3_save_plan_v1 *
     catch (...) { return fail(err, cap, "unknown MegaDrive save read error"); }
 }
 
-int restore_save(const retrode3_selection_v3 *choice, const retrode3_save_plan_v1 *plan,
+int restore_save_progress(const retrode3_selection_v3 *choice, const retrode3_save_plan_v1 *plan,
                  const void *bytes, size_t count, void *context,
-                 retrode3_core_cancel_v1_fn cancelled, char *err, size_t cap)
+                 retrode3_core_cancel_v1_fn cancelled, retrode3_save_progress_v1_fn progress,
+                 char *err, size_t cap)
 {
     try {
         if (!save_planned || !retrode3_save_plan_valid_v1(plan) ||
@@ -339,10 +340,18 @@ int restore_save(const retrode3_selection_v3 *choice, const retrode3_save_plan_v
             count != retrode3::mdstage1::save_size(info))
             return fail(err, cap, "SRAM restore identity or size changed");
         retrode3::mdstage1::restore_save(info, static_cast<const uint8_t *>(bytes),
-                                       count, context, cancelled);
+                                       count, context, cancelled, progress);
         return 0;
     } catch (const std::exception &e) { return fail(err, cap, e.what()); }
     catch (...) { return fail(err, cap, "unknown MegaDrive SRAM restore error"); }
+}
+
+int restore_save(const retrode3_selection_v3 *choice, const retrode3_save_plan_v1 *plan,
+                 const void *bytes, size_t count, void *context,
+                 retrode3_core_cancel_v1_fn cancelled, char *err, size_t cap)
+{
+    return restore_save_progress(choice, plan, bytes, count, context,
+                                 cancelled, nullptr, err, cap);
 }
 
 void release()
@@ -398,7 +407,7 @@ extern "C" const retrode3_core_save_operations_v1 *retrode3_core_get_save_operat
 extern "C" const retrode3_core_save_restore_v1 *retrode3_core_get_save_restore_v1(void)
 {
     static const retrode3_core_save_restore_v1 ops = {
-        RETRODE3_CORE_SAVE_ABI_V1, sizeof(ops), restore_save
+        RETRODE3_CORE_SAVE_ABI_V1, sizeof(ops), restore_save, restore_save_progress
     };
     return &ops;
 }

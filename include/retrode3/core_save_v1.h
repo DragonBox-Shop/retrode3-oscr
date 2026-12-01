@@ -62,11 +62,23 @@ typedef int (*retrode3_save_restore_v1_fn)(
     const void *bytes, size_t count, void *context,
     retrode3_core_cancel_v1_fn cancelled,
     char *error, size_t error_capacity);
+/* Optional extension, preserving the original v1 prefix and callback.
+ * Report cumulative successfully written packed bytes; nonzero stops writing.
+ * Hosts must test struct_size before accessing the appended field.
+ */
+typedef int (*retrode3_save_progress_v1_fn)(void *context, size_t bytes_done);
+typedef int (*retrode3_save_restore_progress_v1_fn)(
+    const retrode3_selection_v3 *, const retrode3_save_plan_v1 *,
+    const void *bytes, size_t count, void *context,
+    retrode3_core_cancel_v1_fn cancelled, retrode3_save_progress_v1_fn progress,
+    char *error, size_t error_capacity);
 typedef struct retrode3_core_save_restore_v1 {
     uint32_t abi_version;
     uint32_t struct_size;
     retrode3_save_restore_v1_fn restore;
+    retrode3_save_restore_progress_v1_fn restore_progress;
 } retrode3_core_save_restore_v1;
+#define RETRODE3_SAVE_RESTORE_V1_MIN_SIZE offsetof(retrode3_core_save_restore_v1, restore_progress)
 typedef const retrode3_core_save_restore_v1 *
     (*retrode3_core_get_save_restore_v1_fn)(void);
 

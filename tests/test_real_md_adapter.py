@@ -248,6 +248,12 @@ class TestRealMdAdapter(unittest.TestCase):
             self.assertEqual(events[-1]["save_verification"],
                 {"method":"source_compare", "matched":True, "passes":2})
             self.assertEqual(events[-1]["crc32"], "%08X" % (zlib.crc32(data) & 0xffffffff))
+            writes = [e for e in events if e["event"] == "progress" and e.get("phase") == "write_save"]
+            self.assertEqual([e["percent"] for e in writes], list(range(101)))
+            self.assertEqual(writes[0]["bytes_done"], 0)
+            self.assertEqual(writes[-1]["bytes_done"], size)
+            self.assertTrue(all(e["bytes_total"] == size for e in writes))
+            self.assertTrue(all(a["bytes_done"] < b["bytes_done"] for a, b in zip(writes, writes[1:])))
             expected = bytes(((offset * 13 + (offset >> 8) + 0x31) & 255)
                 for offset in (range(size) if lane is None else range(lane, size*2, 2)))
             with io.open(backup, "rb") as handle:

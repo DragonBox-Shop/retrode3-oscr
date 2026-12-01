@@ -272,8 +272,20 @@ void read_save(const Probe &info, const retrode3_host_io_v1 *io)
 }
 
 namespace {
-int write_sram_word(void *, uint32_t address, uint16_t data, uint8_t type)
+struct SaveWriteContext {
+    void *host;
+    CancelledFn cancelled;
+    retrode3_save_progress_v1_fn progress;
+    size_t bytes_done;
+};
+int save_write_cancelled(void *opaque)
 {
+    SaveWriteContext &ctx = *static_cast<SaveWriteContext *>(opaque);
+    return ctx.cancelled(ctx.host);
+}
+int write_sram_word(void *opaque, uint32_t address, uint16_t data, uint8_t type)
+{
+    SaveWriteContext &ctx = *static_cast<SaveWriteContext *>(opaque);
     if (address < 0x100000u || address >= 0x108000u) return -1;
     uint8_t bytes[2] = {static_cast<uint8_t>(data >> 8), static_cast<uint8_t>(data)};
     const uint32_t addr = address * 2u + (type == 1u ? 1u : 0u);
@@ -291,11 +303,15 @@ int write_sram_word(void *, uint32_t address, uint16_t data, uint8_t type)
             error, written, size);
         throw std::runtime_error(detail);
     }
+    ctx.bytes_done += size;
+    if (ctx.progress && ctx.progress(ctx.host, ctx.bytes_done))
+        throw std::runtime_error("SRAM write progress rejected or cancelled");
     return 0;
 }
 }
 void restore_save(const Probe &info, const uint8_t *input, size_t count,
-                  void *context, CancelledFn cancelled)
+                  void *context, CancelledFn cancelled,
+                  retrode3_save_progress_v1_fn progress)
 {
     if (save_profile(info) != SaveProfile::StandardSram || !input || !cancelled ||
         count != save_size(info) || !same_cartridge(info, probe()))
@@ -305,11 +321,12 @@ void restore_save(const Probe &info, const uint8_t *input, size_t count,
         throw std::runtime_error("stale MegaDrive save latch; remove cartridge");
     const uint8_t type = info.save.kind == mdsave::Kind::Odd8 ? 1u :
         info.save.kind == mdsave::Kind::Even8 ? 2u : 3u;
+    SaveWriteContext write_context = {context, cancelled, progress, 0};
     try {
         save_latch(SaveProfile::StandardSram, true);
         OSCR::Cores::MegaDrive::writePackedSram(0x100000u,
             static_cast<uint32_t>(count / (type == 3u ? 2u : 1u)), type,
-            input, count, context, write_sram_word, cancelled);
+            input, count, &write_context, write_sram_word, save_write_cancelled);
     } catch (...) {
         try { save_latch(SaveProfile::StandardSram, false); }
         catch (...) { throw std::runtime_error("SRAM restore and latch cleanup failed; remove cartridge"); }

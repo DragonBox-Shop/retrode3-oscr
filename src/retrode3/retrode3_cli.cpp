@@ -289,7 +289,7 @@ int compatible(std::string const &file, Core const &core,
                             if (rsym) {
                                 const auto *restore = reinterpret_cast<retrode3_core_get_save_restore_v1_fn>(rsym)();
                                 if (!has_save || !restore || restore->abi_version != RETRODE3_CORE_SAVE_ABI_V1 ||
-                                    restore->struct_size < sizeof(*restore) || !restore->restore)
+                                    restore->struct_size < RETRODE3_SAVE_RESTORE_V1_MIN_SIZE || !restore->restore)
                                     status = -1;
                                 else has_restore = true;
                             }
@@ -520,7 +520,7 @@ struct OpenCore {
             if (rsym) {
                 restore = reinterpret_cast<retrode3_core_get_save_restore_v1_fn>(rsym)();
                 if (!save || !restore || restore->abi_version != RETRODE3_CORE_SAVE_ABI_V1 ||
-                    restore->struct_size < sizeof(*restore) || !restore->restore)
+                    restore->struct_size < RETRODE3_SAVE_RESTORE_V1_MIN_SIZE || !restore->restore)
                     throw std::runtime_error("core Restore ABI invalid");
             }
         } catch (...) {
@@ -1801,6 +1801,41 @@ std::vector<unsigned char> restore_read_pass(retrode3::NdjsonProtocol &stream,
     save_progress(sink, 100);
     return sink.bytes;
 }
+struct SaveWriteProgress {
+    SaveSink control;
+    size_t done;
+};
+int restore_cancelled(void *opaque)
+{
+    return save_cancelled(&static_cast<SaveWriteProgress *>(opaque)->control);
+}
+void emit_save_write_progress(SaveWriteProgress &w, unsigned percent)
+{
+    w.control.stream.emit(prefix("progress", w.control.request_id) +
+        ",\"phase\":\"write_save\",\"bytes_done\":" + std::to_string(w.done) +
+        ",\"bytes_total\":" + std::to_string(w.control.limit) +
+        ",\"percent\":" + std::to_string(percent) + "}");
+}
+int restore_progress(void *opaque, size_t done)
+{
+    SaveWriteProgress &w = *static_cast<SaveWriteProgress *>(opaque);
+    try {
+        if (done < w.done || done > w.control.limit) {
+            w.control.failure = "invalid SRAM write progress";
+            return -1;
+        }
+        w.done = done;
+        const unsigned percent = static_cast<unsigned>(done * 100u / w.control.limit);
+        if (percent > w.control.last_percent && percent < 100u) {
+            emit_save_write_progress(w, percent);
+            w.control.last_percent = percent;
+        }
+        return 0;
+    } catch (const std::exception &e) {
+        w.control.failure = e.what();
+        return -1;
+    }
+}
 void write_save(retrode3::NdjsonProtocol &stream, const retrode3::WebCommand &cmd,
                 OpenCore &module, const std::string &slot)
 {
@@ -1831,19 +1866,23 @@ void write_save(retrode3::NdjsonProtocol &stream, const retrode3::WebCommand &cm
     if (backup != restore_read_pass(stream, cmd, module, selection, plan, 2))
         throw std::runtime_error("SRAM backup readback mismatch");
     publish_restore_backup(cmd.output, backup);
-    SaveSink control = {stream, cmd.request_id, {}, plan.size_bytes, 0, 0, ""};
-    if (save_cancelled(&control)) throw std::runtime_error("cancelled");
-    stream.emit(prefix("progress", cmd.request_id) +
-        ",\"phase\":\"write_save\",\"bytes_done\":0,\"bytes_total\":" +
-        std::to_string(plan.size_bytes) + ",\"percent\":0}");
+    SaveWriteProgress progress = {{stream, cmd.request_id, {}, plan.size_bytes, 0, 0, ""}, 0};
+    if (restore_cancelled(&progress)) throw std::runtime_error("cancelled");
+    emit_save_write_progress(progress, 0);
     std::memset(error, 0, sizeof(error));
-    if (module.restore->restore(&selection, &plan, input.data(), input.size(),
-            &control, save_cancelled, error, sizeof(error)) || save_cancelled(&control))
+    const bool reports_progress = module.restore->struct_size >= sizeof(*module.restore) &&
+                                  module.restore->restore_progress;
+    const int rc = reports_progress ?
+        module.restore->restore_progress(&selection, &plan, input.data(), input.size(),
+            &progress, restore_cancelled, restore_progress, error, sizeof(error)) :
+        module.restore->restore(&selection, &plan, input.data(), input.size(),
+            &progress, restore_cancelled, error, sizeof(error));
+    if (rc || restore_cancelled(&progress) || (reports_progress && progress.done != plan.size_bytes))
         throw std::runtime_error(std::string("SRAM restore interrupted; backup: ") + cmd.output +
-            "; " + (error[0] ? safe_cstr(error, sizeof(error)) : "cancelled or failed"));
-    stream.emit(prefix("progress", cmd.request_id) +
-        ",\"phase\":\"write_save\",\"bytes_done\":" + std::to_string(plan.size_bytes) +
-        ",\"bytes_total\":" + std::to_string(plan.size_bytes) + ",\"percent\":100}");
+            "; " + (!progress.control.failure.empty() ? progress.control.failure :
+                error[0] ? safe_cstr(error, sizeof(error)) : "cancelled, failed or incomplete write"));
+    progress.done = plan.size_bytes;
+    emit_save_write_progress(progress, 100);
     try {
         if (input != restore_read_pass(stream, cmd, module, selection, plan, 1) ||
             input != restore_read_pass(stream, cmd, module, selection, plan, 2))
