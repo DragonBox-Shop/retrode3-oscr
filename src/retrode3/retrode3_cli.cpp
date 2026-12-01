@@ -417,7 +417,8 @@ Core const &find_usable(std::vector<Core> const &cores, std::string const &id)
 // Existing legacy acceptance binaries do not yet participate in this lock.
 struct BusLock {
     int fd;
-    explicit BusLock(std::string const &enabled_dir) : fd(-1) {
+    int session_fd;
+    explicit BusLock(std::string const &enabled_dir) : fd(-1), session_fd(-1) {
 #ifdef RETRODE3_TESTING
         std::string path = enabled_dir + "/.bus.lock";
 #else
@@ -445,8 +446,22 @@ struct BusLock {
             fd = -1;
             throw std::runtime_error("cartridge bus busy");
         }
+#ifndef RETRODE3_TESTING
+        // Kernel reservation covers the entire job, including sysfs setup,
+        // cartridge fd gaps, verification and exception unwinding.
+        session_fd = ::open("/dev/retrode3-bus-session", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        if (session_fd < 0) {
+            const int error = errno;
+            ::flock(fd, LOCK_UN);
+            ::close(fd);
+            fd = -1;
+            throw std::runtime_error(std::string("kernel cartridge bus session unavailable: ")
+                                     + std::strerror(error));
+        }
+#endif
     }
     ~BusLock() {
+        if (session_fd >= 0) ::close(session_fd);
         if (fd >= 0) {
             ::flock(fd, LOCK_UN);
             ::close(fd);
