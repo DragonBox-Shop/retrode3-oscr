@@ -17,7 +17,7 @@ jobs:
   propose-upstream:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: develop
           fetch-depth: 0
@@ -48,13 +48,13 @@ jobs:
           git diff --cached --submodule=short --stat
           {
             echo "### Sanni upstream update candidate"
-            echo "Old submodule gitlink: `$previous`"
-            echo "New upstream main: `$latest`"
+            printf 'Old submodule gitlink: `%s`\n' "$previous"
+            printf 'New upstream main: `%s`\n' "$latest"
             echo "This is review-only; never auto-merge into develop/master."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Propose pinned submodule update for source review
         if: steps.upstream.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           base: develop
           branch: upstream/sanni-firmware-review
